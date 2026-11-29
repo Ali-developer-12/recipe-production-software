@@ -6,7 +6,7 @@
   "scripts":{
     "dev":"concurrently -k \"node server/index.js\" \"vite --host 127.0.0.1 --config client/vite.config.js client\"",
     "build":"vite build --config client/vite.config.js client",
-    "start":"node server/index.js",
+    "start":"node scripts/start.js",
     "test":"node --test server/test/*.test.js",
     "e2e":"node scripts/e2e.js",
     "seed":"node scripts/seed.js"

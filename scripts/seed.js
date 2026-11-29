@@ -54,5 +54,7 @@ if (plainParticular) {
   insertFormula.run(plainParticular.id, itemId('BR 4 N'), 0.500, 2);
 }
 
+insertPlainProduct.run('NO FORMULA');
+
 console.log('Seed complete.');
 db.close();

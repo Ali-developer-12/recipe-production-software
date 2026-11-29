@@ -9,6 +9,9 @@ const screenshots = path.join(root, 'screenshots');
 fs.mkdirSync(screenshots, { recursive: true });
 
 const dbPath = path.join(root, 'data', 'e2e.sqlite');
+fs.rmSync(dbPath, { force: true });
+fs.rmSync(dbPath + '-wal', { force: true });
+fs.rmSync(dbPath + '-shm', { force: true });
 const env = { ...process.env, DB_PATH: dbPath, PORT: '4000', JWT_SECRET: 'e2e-secret', ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'gsn123' };
 
 const server = spawn(process.execPath, ['server/index.js'], { cwd: root, env, stdio: 'ignore' });
@@ -121,6 +124,84 @@ try {
   await page.waitForSelector('.message-box');
   await page.getByRole('button', { name: 'OK', exact: true }).click();
   await page.getByRole('button', { name: 'Cancel' }).click();
+
+  await page.getByText('Production', { exact: true }).click();
+  await page.waitForSelector('.production-screen');
+
+  await page.locator('.production-form label').filter({ hasText: 'Item' }).getByRole('button').click();
+  await page.waitForSelector('.find-popup');
+  await page.locator('.find-popup select option').filter({ hasText: 'AAM GUTKA' }).click();
+
+  await page.locator('.production-form label').filter({ hasText: 'Colour/Shade' }).getByRole('button').click();
+  await page.waitForSelector('.find-popup');
+  await page.locator('.find-popup select option').filter({ hasText: 'WHITE' }).click();
+
+  await page.locator('.production-form select').selectOption('GALLON');
+  await page.locator('.production-form input[type="number"]').fill('1');
+  await page.getByRole('button', { name: 'Load Usage >>>' }).click();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(screenshots, 'phase3_production_gallon.png') });
+
+  await page.locator('.production-form input[type="number"]').fill('5');
+  await page.locator('.production-form select').selectOption('KG');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(screenshots, 'phase3_production_kg.png') });
+
+  await page.locator('.production-form input[type="number"]').fill('2');
+  await page.locator('.production-form select').selectOption('GALLON');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(screenshots, 'phase3_production_2gallon.png') });
+  await page.getByTitle('Save').click();
+  await page.waitForSelector('.message-box');
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await page.getByTitle('Last').click();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(screenshots, 'phase3_saved_navigation.png') });
+
+  await page.getByTitle('Print').click();
+  await page.waitForSelector('.print-preview-shell');
+  await page.screenshot({ path: path.join(screenshots, 'phase3_print_preview.png') });
+  await page.pdf({ path: path.join(screenshots, 'phase3_print_sheet.pdf'), format: 'A4', printBackground: true });
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.waitForSelector('.print-preview-shell', { state: 'hidden' });
+  await page.keyboard.press('Escape');
+
+  await page.locator('.production-form label').filter({ hasText: 'Item' }).getByRole('button').click();
+  await page.waitForSelector('.find-popup');
+  await page.locator('.find-popup select option').filter({ hasText: 'PLAIN BASE' }).click();
+  await page.waitForSelector('.find-popup', { state: 'hidden' });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(screenshots, 'phase3_no_particular_product.png') });
+
+  await page.locator('.production-form label').filter({ hasText: 'Item' }).getByRole('button').click();
+  await page.waitForSelector('.find-popup');
+  await page.locator('.find-popup select option').filter({ hasText: 'NO FORMULA' }).click();
+  await page.waitForSelector('.find-popup', { state: 'hidden' });
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Load Usage >>>' }).click();
+  await page.waitForSelector('.message-box');
+  await page.screenshot({ path: path.join(screenshots, 'phase3_no_formula_message.png') });
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+
+  await page.getByRole('button', { name: '✕ Close' }).click();
+  await page.waitForSelector('.menu-screen');
+  await page.screenshot({ path: path.join(screenshots, 'final_menu.png') });
+
+  await page.getByText('Setup', { exact: true }).click();
+  await page.getByText('Items', { exact: true }).click();
+  await page.waitForSelector('.legacy-grid');
+  await page.screenshot({ path: path.join(screenshots, 'final_items.png') });
+  await page.getByRole('button', { name: '✕ Close' }).click();
+
+  await page.getByText('Setup', { exact: true }).click();
+  await page.getByText('Items All', { exact: true }).click();
+  await page.waitForSelector('.password-dialog');
+  await page.locator('.password-dialog input').fill('phase123');
+  await page.getByRole('button', { name: 'Ok' }).click();
+  await page.waitForSelector('.items-all-screen');
+  await page.screenshot({ path: path.join(screenshots, 'final_items_all.png') });
+  await page.getByRole('button', { name: '✕ Close' }).click();
 
   await page.getByText('Exit', { exact: true }).click();
   await page.fill('input[name="username"]', 'admin');

@@ -5,6 +5,7 @@ import { requireLogin, requireUnlock } from './auth.js';
 import auth from './routes/auth.js';
 import items from './routes/items.js';
 import products from './routes/products.js';
+import production from './routes/production.js';
 
 export function createApp({
   dbPath = process.env.DB_PATH || './data/gsn.sqlite',
@@ -21,6 +22,7 @@ export function createApp({
   app.use('/api', auth(db));
   app.use('/api/items', requireLogin, items(db));
   app.use('/api/products', requireUnlock, requireLogin, products(db));
+  app.use('/api/production', requireLogin, production(db));
 
   if (staticDir) {
     app.use(express.static(staticDir));

@@ -30,6 +30,17 @@ export default function App() {
   const [copyLookup, setCopyLookup] = useState(false);
   const [copySelection, setCopySelection] = useState(null);
   const [copyRows, setCopyRows] = useState([]);
+  const [productionRows, setProductionRows] = useState([]);
+  const [productionSelected, setProductionSelected] = useState(-1);
+  const [productionForm, setProductionForm] = useState({
+    id: null, prod_no: '', prod_date: '', product_id: null,
+    product_name: '', particular_id: null, shade: '',
+    quantity: '1', unit: 'KG'
+  });
+  const [materialLines, setMaterialLines] = useState([]);
+  const [productionLookup, setProductionLookup] = useState('');
+  const [productionLookupRows, setProductionLookupRows] = useState([]);
+  const [printPreview, setPrintPreview] = useState(false);
 
   useEffect(() => {
     api('/config').then(result => setCompany(result.companyName)).catch(() => {});
@@ -62,6 +73,169 @@ export default function App() {
     }
     setScreen(name);
     if (name === 'Items') loadItems();
+    if (name === 'Production') loadProduction();
+  }
+
+  function todayDDMMYYYY() {
+    const date = new Date();
+    return `${String(date.getDate()).padStart(2, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${date.getFullYear()}`;
+  }
+
+  async function loadProduction() {
+    const rows = await api('/production');
+    let preview = '';
+    try {
+      preview = (await api(`/production/next-no?date=${encodeURIComponent(todayDDMMYYYY())}`)).prod_no;
+    } catch {}
+    setProductionRows(rows);
+    setProductionSelected(-1);
+    setProductionForm({
+      id: null,
+      prod_no: preview,
+      prod_date: todayDDMMYYYY(),
+      product_id: null,
+      product_name: '',
+      particular_id: null,
+      shade: '',
+      quantity: '1',
+      unit: 'KG'
+    });
+    setMaterialLines([]);
+  }
+
+  async function calculateProduction(form = productionForm) {
+    if (!form.product_id) {
+      setMaterialLines([]);
+      return;
+    }
+    try {
+      const result = await api('/production/calculate', {
+        method: 'POST',
+        body: JSON.stringify({
+          product_id: form.product_id,
+          particular_id: form.particular_id,
+          quantity: form.quantity,
+          unit: form.unit
+        })
+      });
+      setMaterialLines(result.lines.map((line, index) => ({
+        sr: index + 1,
+        item_name: line.item_name,
+        qty: line.qty
+      })).concat([{ sr: '', item_name: 'Total', qty: result.total, total: true }]));
+    } catch (error) {
+      setMaterialLines([]);
+      setMessageType('warning');
+      setMessage(error.message);
+    }
+  }
+
+  async function openProductionLookup(type) {
+    if (type === 'product') {
+      setProductionLookup('Item');
+      setProductionLookupRows(await api('/production/lookup/products'));
+    } else {
+      if (!productionForm.product_id) return;
+      setProductionLookup('Colour/Shade');
+      setProductionLookupRows(await api(`/production/lookup/products/${productionForm.product_id}/particulars`));
+    }
+  }
+
+  function chooseProductionLookup(row) {
+    if (productionLookup === 'Item') {
+      const next = {
+        ...productionForm,
+        product_id: row.id,
+        product_name: row.name,
+        particular_id: null,
+        shade: ''
+      };
+      setProductionForm(next);
+      setProductionLookup('');
+      calculateProduction(next);
+    } else {
+      const next = { ...productionForm, particular_id: row.id, shade: row.type };
+      setProductionForm(next);
+      setProductionLookup('');
+      calculateProduction(next);
+    }
+  }
+
+  function updateProductionField(key, value) {
+    const next = { ...productionForm, [key]: value };
+    setProductionForm(next);
+    clearTimeout(window.__gsnProductionTimer);
+    window.__gsnProductionTimer = setTimeout(() => calculateProduction(next), 250);
+  }
+
+  async function saveProduction() {
+    try {
+      let result;
+      if (productionForm.id) {
+        await api(`/production/${productionForm.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            ...productionForm,
+            changed: true
+          })
+        });
+        result = 1;
+      } else {
+        await api('/production', {
+          method: 'POST',
+          body: JSON.stringify(productionForm)
+        });
+        result = 1;
+        await loadProduction();
+      }
+      setMessageType('info');
+      setMessage(`Transaction complete: ${result} records applied and saved.`);
+    } catch (error) {
+      setMessageType('warning');
+      setMessage(error.message);
+    }
+  }
+
+  async function openSavedProduction(index) {
+    const row = productionRows[index];
+    if (!row) return;
+    setProductionSelected(index);
+    const saved = await api(`/production/${row.id}`);
+    setProductionForm({
+      id: saved.id,
+      prod_no: saved.prod_no,
+      prod_date: saved.prod_date,
+      product_id: saved.product_id,
+      product_name: saved.product_name,
+      particular_id: saved.particular_id,
+      shade: saved.shade || '',
+      quantity: String(saved.quantity),
+      unit: saved.unit
+    });
+    setMaterialLines(saved.lines.map((line, lineIndex) => ({
+      sr: lineIndex + 1,
+      item_name: line.item_name,
+      qty: Number(line.qty).toFixed(3)
+    })).concat([{
+      sr: '',
+      item_name: 'Total',
+      qty: saved.lines.reduce((sum, line) => sum + Number(line.qty), 0).toFixed(3),
+      total: true
+    }]));
+  }
+
+  function deleteProduction() {
+    if (!productionForm.id) return;
+    setConfirmation({
+      message: 'Delete the selected production?',
+      yes: async () => {
+        await api(`/production/${productionForm.id}`, { method: 'DELETE' });
+        setConfirmation(null);
+        await loadProduction();
+        setMessageType('info');
+        setMessage('Transaction complete: 1 records applied and saved.');
+      }
+    });
   }
 
   async function loadProducts() {
@@ -429,6 +603,136 @@ export default function App() {
         })}
       </section>
       <footer className="menu-footer">{company}</footer>
+    </main>;
+  }
+
+  if (screen === 'Production') {
+    const realParticularRequired = Boolean(
+      productionForm.product_id &&
+      !productionForm.shade &&
+      productionLookupRows.length === 0
+    );
+    const total = materialLines.find(row => row.total)?.qty || '0.000';
+    return <main className="child-screen production-screen">
+      <TitleStrip title={`${company} - [Production]`} onClose={() => setScreen('Menu')} />
+      <Toolbar actions={[
+        { label: 'Insert', onClick: loadProduction },
+        { label: 'Save', onClick: saveProduction },
+        { label: 'Delete', onClick: deleteProduction },
+        { label: 'First', onClick: () => openSavedProduction(0) },
+        { label: 'Prev', onClick: () => openSavedProduction(Math.max(0, productionSelected - 1)) },
+        { label: 'Next', onClick: () => openSavedProduction(Math.min(productionRows.length - 1, productionSelected + 1)) },
+        { label: 'Last', onClick: () => openSavedProduction(productionRows.length - 1) },
+        { label: 'Print', onClick: () => setPrintPreview(true) }
+      ]} />
+      <div className="production-layout">
+        <section className="production-fields">
+          <BlockCaption teal>Production</BlockCaption>
+          <div className="production-form">
+            <label>Production ID
+              <input className="readonly" readOnly value={productionForm.prod_no} />
+            </label>
+            <label>Production Date
+              <input value={productionForm.prod_date} onChange={event =>
+                updateProductionField('prod_date', event.target.value)} />
+            </label>
+            <label>Item
+              <span className="lookup-field">
+                <input readOnly value={productionForm.product_name} />
+                <button type="button" onClick={() => openProductionLookup('product')}>...</button>
+              </span>
+            </label>
+            <label>Colour/Shade
+              <span className="lookup-field">
+                <input readOnly value={productionForm.shade} />
+                <button type="button" onClick={() => openProductionLookup('shade')}
+                  disabled={!productionForm.product_id}>...</button>
+              </span>
+            </label>
+            <label>Quantity
+              <span className="quantity-unit">
+                <input type="number" value={productionForm.quantity}
+                  onChange={event => updateProductionField('quantity', event.target.value)} />
+                <select value={productionForm.unit}
+                  onChange={event => updateProductionField('unit', event.target.value)}>
+                  <option>KG</option>
+                  <option>GALLON</option>
+                </select>
+              </span>
+            </label>
+            <button type="button" className="load-usage"
+              onClick={() => calculateProduction()}>Load Usage &gt;&gt;&gt;</button>
+          </div>
+        </section>
+        <section className="material-grid">
+          <BlockCaption teal>Material</BlockCaption>
+          <table className="legacy-grid production-grid">
+            <thead><tr><th style={{ width: 70 }}>Sr</th><th>Item Name</th><th style={{ width: 140 }}>Qty Used</th></tr></thead>
+            <tbody>
+              {materialLines.map((row, index) => <tr key={`${row.item_name}-${index}`} className={row.total ? 'total-row' : ''}>
+                <td className="row-selector">{row.sr}</td>
+                <td>{row.item_name}</td>
+                <td className="qty-cell">{row.qty}</td>
+              </tr>)}
+              {Array.from({ length: Math.max(0, 8 - materialLines.length) }).map((_row, index) =>
+                <tr key={`empty-${index}`}><td className="row-selector"></td><td></td><td></td></tr>)}
+            </tbody>
+          </table>
+        </section>
+      </div>
+      {productionLookup && <FindPopup
+        title={productionLookup}
+        rows={productionLookupRows.map(row =>
+          productionLookup === 'Item'
+            ? { id: row.id, name: row.name }
+            : { id: row.id, name: row.type }
+        )}
+        value="%"
+        onValue={() => {}}
+        onFind={id => {
+          const row = productionLookupRows.find(candidate => String(candidate.id) === String(id));
+          if (row) chooseProductionLookup(productionLookup === 'Item'
+            ? { id: row.id, name: row.name }
+            : { id: row.id, type: row.type });
+        }}
+        onOk={() => setProductionLookup('')}
+        onCancel={() => setProductionLookup('')}
+      />}
+      {confirmation && <MessageBox
+        message={confirmation.message}
+        type="question"
+        confirmation
+        onYes={confirmation.yes}
+        onNo={() => setConfirmation(null)}
+      />}
+      <MessageBox message={message} type={messageType} close={() => setMessage('')} />
+      {printPreview && <div className="modal-shade print-modal">
+        <div className="print-preview-shell">
+          <div className="print-toolbar">
+            <strong>Print Preview</strong>
+            <div>
+              <button type="button" onClick={() => window.print()}>Print</button>
+              <button type="button" onClick={() => setPrintPreview(false)}>Close</button>
+            </div>
+          </div>
+          <article className="print-sheet">
+            <div className="print-block">
+              <div className="print-line">{productionForm.prod_no}</div>
+              <div className="print-line">{productionForm.product_name}</div>
+              {productionForm.shade && <div className="print-line">{productionForm.shade}</div>}
+              <div className="print-qty">Qty: <span>{Number(productionForm.quantity).toFixed(0)}</span> {productionForm.unit === 'GALLON' ? 'GLN' : 'KG'}</div>
+            </div>
+            <table className="print-table">
+              <thead><tr><th>Item Name</th><th>Qty</th><th>Remarks</th></tr></thead>
+              <tbody>
+                {materialLines.filter(row => !row.total).map(row =>
+                  <tr key={`${row.sr}-${row.item_name}`}><td>{row.item_name}</td><td>{row.qty}</td><td></td></tr>)}
+              </tbody>
+              <tfoot><tr><td>Total:</td><td>{total}</td><td></td></tr></tfoot>
+            </table>
+          </article>
+        </div>
+      </div>}
     </main>;
   }
 
