@@ -1,9 +1,10 @@
 import express from 'express';
 import path from 'node:path';
 import { openDb } from './db.js';
-import { requireLogin } from './auth.js';
+import { requireLogin, requireUnlock } from './auth.js';
 import auth from './routes/auth.js';
 import items from './routes/items.js';
+import products from './routes/products.js';
 
 export function createApp({
   dbPath = process.env.DB_PATH || './data/gsn.sqlite',
@@ -19,6 +20,7 @@ export function createApp({
   );
   app.use('/api', auth(db));
   app.use('/api/items', requireLogin, items(db));
+  app.use('/api/products', requireUnlock, requireLogin, products(db));
 
   if (staticDir) {
     app.use(express.static(staticDir));

@@ -33,5 +33,26 @@ insertPlainProduct.run('PLAIN BASE');
 const plain = db.prepare("SELECT id FROM products WHERE name=?").get('PLAIN BASE');
 insertParticular.run(plain.id, 1, null, `${plain.id}-1`);
 
+const itemId = name => db.prepare('SELECT id FROM items WHERE name=? COLLATE NOCASE').get(name)?.id;
+const insertFormula = db.prepare(
+  'INSERT OR IGNORE INTO formula_lines(particular_id,item_id,value_per_kg,line_order) VALUES(?,?,?,?)'
+);
+const white = db.prepare('SELECT id FROM particulars WHERE product_id=? AND type=?').get(aam.id, 'WHITE');
+const dark = db.prepare('SELECT id FROM particulars WHERE product_id=? AND type=?').get(aam.id, 'DARK GREY');
+const plainParticular = db.prepare('SELECT id FROM particulars WHERE product_id=? AND type IS NULL').get(plain.id);
+if (white) {
+  insertFormula.run(white.id, itemId('WATER'), 0.296, 1);
+  insertFormula.run(white.id, itemId('STAR'), 0.704, 2);
+}
+if (dark) {
+  insertFormula.run(dark.id, itemId('WATER'), 0.350, 1);
+  insertFormula.run(dark.id, itemId('SODA-P'), 0.150, 2);
+  insertFormula.run(dark.id, itemId('R-CMC'), 0.500, 3);
+}
+if (plainParticular) {
+  insertFormula.run(plainParticular.id, itemId('WATER'), 0.500, 1);
+  insertFormula.run(plainParticular.id, itemId('BR 4 N'), 0.500, 2);
+}
+
 console.log('Seed complete.');
 db.close();

@@ -139,8 +139,11 @@ export function MessageBox({ message, close, type = 'info', confirmation = false
   </div>;
 }
 
-export function PasswordDialog({ title = 'WINDOW1', onOk, onCancel, onChangePassword }) {
+export function PasswordDialog({ title = 'WINDOW1', onOk, onCancel, onChangePassword, changeMode = false }) {
   const [password, setPassword] = useState('');
+  const [oldPassword, setOldPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   useEffect(() => {
     const close = event => { if (event.key === 'Escape') onCancel(); };
     window.addEventListener('keydown', close);
@@ -149,19 +152,27 @@ export function PasswordDialog({ title = 'WINDOW1', onOk, onCancel, onChangePass
   return <div className="modal-shade">
     <div className="password-dialog" role="dialog" aria-label={title}>
       <div className="popup-title">{title}</div>
-      <label>Enter Password
-        <input
-          autoFocus
-          type="password"
-          value={password}
-          onChange={event => setPassword(event.target.value)}
-          onKeyDown={event => { if (event.key === 'Enter') onOk(password); }}
-        />
-      </label>
+      {changeMode
+        ? <div className="password-fields">
+            <label>Old Password<input autoFocus type="password" value={oldPassword} onChange={e => setOldPassword(e.target.value)} /></label>
+            <label>New Password<input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} /></label>
+            <label>Confirm Password<input type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} /></label>
+          </div>
+        : <label>Enter Password
+            <input
+              autoFocus
+              type="password"
+              value={password}
+              onChange={event => setPassword(event.target.value)}
+              onKeyDown={event => { if (event.key === 'Enter') onOk(password); }}
+            />
+          </label>}
       <div className="popup-actions">
-        <button type="button" onClick={() => onOk(password)}>Ok</button>
+        {changeMode
+          ? <button type="button" onClick={() => onChangePassword({ oldPassword, newPassword, confirmPassword })}>Ok</button>
+          : <button type="button" onClick={() => onOk(password)}>Ok</button>}
         <button type="button" onClick={onCancel}>Cancel</button>
-        <button type="button" onClick={onChangePassword}>Change Password</button>
+        {!changeMode && <button type="button" onClick={onChangePassword}>Change Password</button>}
       </div>
     </div>
   </div>;

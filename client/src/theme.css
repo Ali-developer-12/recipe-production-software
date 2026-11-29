@@ -62,3 +62,14 @@ button { cursor:pointer; }
 .find-popup select { width:calc(100% - 20px); height:150px; margin:0 10px; border:1px solid #555; background:white; }
 .password-dialog label { display:grid; gap:6px; padding:12px 16px; font-weight:bold; }
 .password-dialog input { height:27px; border:1px solid #555; }
+.password-fields { display:grid; gap:7px; padding:10px 16px; }
+.password-fields label { display:grid; grid-template-columns:125px 1fr; align-items:center; font-weight:bold; }
+.password-fields input { height:27px; border:1px solid #555; }
+.items-all-top { height:245px; display:grid; grid-template-columns:42% 58%; gap:8px; padding:0 6px; }
+.items-all-top section { min-width:0; }
+.items-all-top .legacy-grid-wrap { height:205px; }
+.formula-section { height:calc(100vh - 367px); padding:0 6px; }
+.formula-section .legacy-grid-wrap { height:calc(100vh - 415px); min-height:180px; }
+.formula-caption { display:inline-block; margin-left:8px; font-weight:bold; }
+.copy-formula { float:right; height:24px; margin:4px 0; }
+.formula-warning { color:#7a0000; font-weight:bold; padding:4px; }

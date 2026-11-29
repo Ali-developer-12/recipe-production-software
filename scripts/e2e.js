@@ -66,6 +66,86 @@ try {
   await page.waitForSelector('.message-box');
   await page.screenshot({ path: path.join(screenshots, 'phase1_items_validation.png') });
 
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await page.getByRole('button', { name: '✕ Close' }).click();
+  await page.getByText('Setup', { exact: true }).click();
+  await page.getByText('Items All', { exact: true }).click();
+  await page.waitForSelector('.password-dialog');
+  await page.screenshot({ path: path.join(screenshots, 'phase2_password_dialog.png') });
+
+  await page.locator('.password-dialog input').fill('wrong');
+  await page.getByRole('button', { name: 'Ok' }).click();
+  await page.waitForSelector('.message-box');
+  await page.screenshot({ path: path.join(screenshots, 'phase2_wrong_password.png') });
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+
+  await page.locator('.password-dialog input').fill('gsn123');
+  await page.getByRole('button', { name: 'Ok' }).click();
+  await page.waitForSelector('.items-all-screen');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(screenshots, 'phase2_items_all_overview.png') });
+
+  await page.locator('.items-all-top section').nth(1).locator('tbody tr').nth(1).click();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(screenshots, 'phase2_formula_dark_grey.png') });
+
+  await page.locator('.items-all-top section').nth(0).locator('tbody tr').nth(1).click();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(screenshots, 'phase2_no_particular_product.png') });
+
+  await page.getByTitle('Insert').click();
+  await page.waitForTimeout(100);
+  await page.getByTitle('Find').click();
+  await page.waitForSelector('.find-popup');
+  const waterOption = page.locator('.find-popup select option').filter({ hasText: 'WATER' }).first();
+  if (await waterOption.count()) {
+    await waterOption.click();
+  }
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await page.waitForTimeout(100);
+  await page.getByTitle('Save').click();
+  await page.waitForSelector('.message-box');
+  await page.screenshot({ path: path.join(screenshots, 'phase2_duplicate_material.png') });
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+
+  await page.getByRole('button', { name: '✕ Close' }).click();
+  await page.getByText('Setup', { exact: true }).click();
+  await page.getByText('Items All', { exact: true }).click();
+  await page.waitForSelector('.password-dialog');
+  await page.getByRole('button', { name: 'Change Password' }).click();
+  await page.locator('.password-fields input').nth(0).fill('gsn123');
+  await page.locator('.password-fields input').nth(1).fill('phase123');
+  await page.locator('.password-fields input').nth(2).fill('phase123');
+  await page.screenshot({ path: path.join(screenshots, 'phase2_change_password.png') });
+  await page.getByRole('button', { name: 'Ok' }).click();
+  await page.waitForSelector('.message-box');
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+
+  await page.getByText('Exit', { exact: true }).click();
+  await page.fill('input[name="username"]', 'admin');
+  await page.fill('input[name="password"]', 'phase123');
+  await page.click('button[type="submit"]');
+  await page.waitForSelector('.menu-screen');
+  await page.getByText('Setup', { exact: true }).click();
+  await page.getByText('Items All', { exact: true }).click();
+  await page.locator('.password-dialog input').fill('phase123');
+  await page.getByRole('button', { name: 'Ok' }).click();
+  await page.waitForSelector('.items-all-screen');
+  await page.getByRole('button', { name: '✕ Close' }).click();
+
+  await page.getByText('Setup', { exact: true }).click();
+  await page.getByText('Items All', { exact: true }).click();
+  await page.waitForSelector('.password-dialog');
+  await page.getByRole('button', { name: 'Change Password' }).click();
+  await page.locator('.password-fields input').nth(0).fill('phase123');
+  await page.locator('.password-fields input').nth(1).fill('gsn123');
+  await page.locator('.password-fields input').nth(2).fill('gsn123');
+  await page.getByRole('button', { name: 'Ok' }).click();
+  await page.waitForSelector('.message-box');
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+
   console.log('E2E screenshots saved.');
 } finally {
   if (browser) await browser.close();

@@ -26,6 +26,6 @@ export function requireUnlock(req, res, next) {
     if (payload.kind !== 'unlock') throw new Error();
     next();
   } catch {
-    res.status(401).json({ error: 'Items All password unlock required' });
+    res.status(403).json({ error: 'Items All password unlock required' });
   }
 }
