@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { calculateLines } from '../lib/calc.js';
+import { addParticularCosts, amountForRateAndQuantity } from '../lib/cost.js';
 import { nextProductionNo } from '../lib/prodNo.js';
 
 export default function production(db) {
@@ -10,9 +11,10 @@ export default function production(db) {
   });
 
   router.get('/lookup/products/:id/particulars', (req, res) => {
-    res.json(db.prepare(
+    const particulars = db.prepare(
       'SELECT id,type,f_code FROM particulars WHERE product_id=? AND valid=1 AND type IS NOT NULL ORDER BY sr'
-    ).all(Number(req.params.id)));
+    ).all(Number(req.params.id));
+    res.json(addParticularCosts(db, particulars));
   });
 
   function formulaFor(productId, particularId) {
@@ -36,7 +38,7 @@ export default function production(db) {
     if (!particular) return { product, particular: null, lines: [] };
     if (particular.type !== null && particular.valid !== 1) return { product, particular, lines: [] };
     const lines = db.prepare(
-      `SELECT i.name AS item_name, f.value_per_kg
+      `SELECT i.name AS item_name, i.price AS rate, f.value_per_kg
        FROM formula_lines f JOIN items i ON i.id=f.item_id
        WHERE f.particular_id=? ORDER BY f.line_order,f.id`
     ).all(particular.id);
@@ -68,9 +70,15 @@ export default function production(db) {
     const productionRow = db.prepare('SELECT * FROM productions WHERE id=?').get(Number(req.params.id));
     if (!productionRow) return res.status(404).json({ error: 'Production not found' });
     const lines = db.prepare(
-      'SELECT item_name,qty,line_order FROM production_lines WHERE production_id=? ORDER BY line_order'
+      'SELECT item_name,qty,rate,line_order FROM production_lines WHERE production_id=? ORDER BY line_order'
     ).all(productionRow.id);
-    res.json({ ...productionRow, lines });
+    res.json({
+      ...productionRow,
+      lines: lines.map(line => ({
+        ...line,
+        amount: amountForRateAndQuantity(line.rate, line.qty)
+      }))
+    });
   });
 
   router.post('/', (req, res) => {
@@ -113,10 +121,12 @@ export default function production(db) {
             new Date().toISOString()
           );
           const insertLine = db.prepare(
-            'INSERT INTO production_lines(production_id,item_name,qty,line_order) VALUES(?,?,?,?)'
+            'INSERT INTO production_lines(production_id,item_name,qty,rate,line_order) VALUES(?,?,?,?,?)'
           );
           calculated.lines.forEach((line, index) =>
-            insertLine.run(result.lastInsertRowid, line.item_name, Number(line.qty), index + 1)
+            insertLine.run(
+              result.lastInsertRowid, line.item_name, Number(line.qty), line.rate, index + 1
+            )
           );
           return result.lastInsertRowid;
         } catch (error) {
@@ -163,10 +173,10 @@ export default function production(db) {
       );
       db.prepare('DELETE FROM production_lines WHERE production_id=?').run(id);
       const insertLine = db.prepare(
-        'INSERT INTO production_lines(production_id,item_name,qty,line_order) VALUES(?,?,?,?)'
+        'INSERT INTO production_lines(production_id,item_name,qty,rate,line_order) VALUES(?,?,?,?,?)'
       );
       calculated.lines.forEach((line, index) =>
-        insertLine.run(id, line.item_name, Number(line.qty), index + 1)
+        insertLine.run(id, line.item_name, Number(line.qty), line.rate, index + 1)
       );
     })();
     res.json({ ok: true });

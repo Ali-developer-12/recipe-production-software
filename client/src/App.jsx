@@ -1,35 +1,33 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import Decimal from 'decimal.js';
 import { api, setToken, setUnlock, clearUnlock } from './api.js';
 import menu from './menuConfig.js';
 import {
-  TitleStrip, Toolbar, BlockCaption, LegacyGrid, FindPopup, MessageBox, PasswordDialog
+  TitleStrip, Toolbar, BlockCaption, FindPopup, MessageBox, PasswordDialog
 } from './components/Legacy.jsx';
+import { ItemsAllPage, ItemsPage } from './components/Phase5.jsx';
+
+const moneyFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const safeDecimal = value => {
+  try {
+    const result = new Decimal(value || 0);
+    return result.isFinite() ? result : new Decimal(0);
+  } catch {
+    return new Decimal(0);
+  }
+};
+const money = value => moneyFormat.format(safeDecimal(value).toNumber());
 
 export default function App() {
   const [screen, setScreen] = useState('Login');
   const [company, setCompany] = useState('GSN Paint');
-  const [items, setItems] = useState([]);
-  const [selected, setSelected] = useState(-1);
   const [flyout, setFlyout] = useState(false);
   const [message, setMessage] = useState('');
   const [messageType, setMessageType] = useState('info');
   const [confirmation, setConfirmation] = useState(null);
-  const [findOpen, setFindOpen] = useState(false);
-  const [findText, setFindText] = useState('%');
-  const [findSelection, setFindSelection] = useState(null);
   const [passwordGate, setPasswordGate] = useState(false);
   const [changePassword, setChangePassword] = useState(false);
-  const [products, setProducts] = useState([]);
-  const [productSelected, setProductSelected] = useState(-1);
-  const [particulars, setParticulars] = useState([]);
-  const [particularSelected, setParticularSelected] = useState(-1);
-  const [formula, setFormula] = useState([]);
-  const [formulaSelected, setFormulaSelected] = useState(-1);
-  const [focusBlock, setFocusBlock] = useState('product');
-  const [itemLookup, setItemLookup] = useState(false);
-  const [copyLookup, setCopyLookup] = useState(false);
-  const [copySelection, setCopySelection] = useState(null);
-  const [copyRows, setCopyRows] = useState([]);
+  const [passwordDialogError, setPasswordDialogError] = useState('');
   const [productionRows, setProductionRows] = useState([]);
   const [productionSelected, setProductionSelected] = useState(-1);
   const [productionForm, setProductionForm] = useState({
@@ -40,29 +38,72 @@ export default function App() {
   const [materialLines, setMaterialLines] = useState([]);
   const [productionLookup, setProductionLookup] = useState('');
   const [productionLookupRows, setProductionLookupRows] = useState([]);
+  const [productionShadeOptions, setProductionShadeOptions] = useState([]);
   const [printPreview, setPrintPreview] = useState(false);
+  const [inlineLoginError, setInlineLoginError] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [menuFocus, setMenuFocus] = useState(0);
+  const menuFlyoutTimer = useRef(null);
+  const productionQuantityRef = useRef(null);
+  const productionItemLookupRef = useRef(null);
+  const productionShadeLookupRef = useRef(null);
+  const menuRefs = useRef([]);
+  const flyoutRefs = useRef([]);
 
   useEffect(() => {
     api('/config').then(result => setCompany(result.companyName)).catch(() => {});
   }, []);
 
   useEffect(() => {
+    let timer;
+    if (screen === 'Menu') timer = setTimeout(() => menuRefs.current[menuFocus]?.focus(), 0);
+    if (screen === 'Production') timer = setTimeout(() => {
+      if (!productionForm.product_id) productionItemLookupRef.current?.focus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [screen]);
+
+  useEffect(() => {
     const handler = event => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        if (screen === 'Items') saveItems();
+        if (screen === 'Production') saveProduction();
       }
-      if (event.key === 'Escape') setFlyout(false);
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
+        event.preventDefault();
+        if (screen === 'Production') loadProduction();
+      }
+      if (event.key === 'Delete' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+        if (screen === 'Production') deleteProduction();
+      }
+      if (event.key === 'Escape') {
+        setFlyout(false);
+        if (document.querySelector('.modal-shade')) return;
+        if (screen === 'Items') setScreen('Menu');
+        if (screen === 'Items All') {
+          clearUnlock();
+          setScreen('Menu');
+        }
+        if (screen === 'Production') setScreen('Menu');
+      }
+      if (screen === 'Menu' && document.activeElement?.closest('.menu-flyout') &&
+          ['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+      if (screen === 'Menu' && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+        event.preventDefault();
+        const next = event.key === 'ArrowDown'
+          ? Math.min(menu.length - 1, menuFocus + 1)
+          : Math.max(0, menuFocus - 1);
+        setMenuFocus(next);
+        menuRefs.current[next]?.focus();
+      }
+      if (screen === 'Menu' && event.key === 'Enter' && document.activeElement?.classList.contains('menu-bar')) {
+        event.preventDefault();
+        document.activeElement.click();
+      }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  });
-
-  async function loadItems() {
-    const result = await api('/items');
-    setItems(result);
-    setSelected(result.length ? 0 : -1);
-  }
+  }, [screen, menuFocus, productionForm]);
 
   function enterScreen(name) {
     setFlyout(false);
@@ -72,7 +113,6 @@ export default function App() {
       return;
     }
     setScreen(name);
-    if (name === 'Items') loadItems();
     if (name === 'Production') loadProduction();
   }
 
@@ -89,6 +129,7 @@ export default function App() {
     } catch {}
     setProductionRows(rows);
     setProductionSelected(-1);
+    setProductionShadeOptions([]);
     setProductionForm({
       id: null,
       prod_no: preview,
@@ -121,8 +162,10 @@ export default function App() {
       setMaterialLines(result.lines.map((line, index) => ({
         sr: index + 1,
         item_name: line.item_name,
-        qty: line.qty
-      })).concat([{ sr: '', item_name: 'Total', qty: result.total, total: true }]));
+        qty: line.qty,
+        rate: line.rate,
+        amount: line.amount
+      })));
     } catch (error) {
       setMaterialLines([]);
       setMessageType('warning');
@@ -152,12 +195,22 @@ export default function App() {
       };
       setProductionForm(next);
       setProductionLookup('');
-      calculateProduction(next);
+      api(`/production/lookup/products/${row.id}/particulars`).then(options => {
+        setProductionShadeOptions(options);
+        if (options.length === 0) {
+          calculateProduction(next);
+          setTimeout(() => productionQuantityRef.current?.focus(), 0);
+        } else {
+          setMaterialLines([]);
+          setTimeout(() => productionShadeLookupRef.current?.focus(), 0);
+        }
+      });
     } else {
       const next = { ...productionForm, particular_id: row.id, shade: row.type };
       setProductionForm(next);
       setProductionLookup('');
       calculateProduction(next);
+      setTimeout(() => productionQuantityRef.current?.focus(), 0);
     }
   }
 
@@ -215,13 +268,10 @@ export default function App() {
     setMaterialLines(saved.lines.map((line, lineIndex) => ({
       sr: lineIndex + 1,
       item_name: line.item_name,
-      qty: Number(line.qty).toFixed(3)
-    })).concat([{
-      sr: '',
-      item_name: 'Total',
-      qty: saved.lines.reduce((sum, line) => sum + Number(line.qty), 0).toFixed(3),
-      total: true
-    }]));
+      qty: Number(line.qty).toFixed(3),
+      rate: line.rate,
+      amount: line.amount
+    })));
   }
 
   function deleteProduction() {
@@ -238,46 +288,6 @@ export default function App() {
     });
   }
 
-  async function loadProducts() {
-    const result = await api('/products');
-    setItems(await api('/items'));
-    setProducts(result);
-    if (result.length) selectProduct(0, result);
-  }
-
-  async function selectProduct(index, source = products) {
-    setProductSelected(index);
-    setFocusBlock('product');
-    const product = source[index];
-    if (!product) {
-      setParticulars([]);
-      setFormula([]);
-      return;
-    }
-    const result = await api(`/products/${product.id}/particulars`);
-    setParticulars(result);
-    if (result.length) selectParticular(0, result);
-    else {
-      setParticularSelected(-1);
-      try {
-        const defaultParticular = await api(`/products/${product.id}/default-particular`, { method: 'POST' });
-        const formulaLines = await api(`/products/particular/${defaultParticular.id}/formula`);
-        setFormula(formulaLines);
-      } catch {
-        setFormula([]);
-      }
-    }
-  }
-
-  async function selectParticular(index, source = particulars) {
-    setParticularSelected(index);
-    setFocusBlock('particular');
-    const particular = source[index];
-    if (!particular) return;
-    setFormula(await api(`/products/particular/${particular.id}/formula`));
-    setFormulaSelected(-1);
-  }
-
   async function unlockItems(password) {
     try {
       const result = await api('/unlock', {
@@ -288,7 +298,6 @@ export default function App() {
       setPasswordGate(false);
       setChangePassword(false);
       setScreen('Items All');
-      await loadProducts();
     } catch (error) {
       setMessageType('warning');
       setMessage(error.message);
@@ -296,17 +305,25 @@ export default function App() {
   }
 
   async function changeAdminPassword(values) {
+    if (values.newPassword.length < 4) {
+      setPasswordDialogError('New password must contain at least 4 characters');
+      return;
+    }
+    if (values.newPassword !== values.confirmPassword) {
+      setPasswordDialogError('New passwords do not match');
+      return;
+    }
     try {
       await api('/change-password', {
         method: 'POST',
         body: JSON.stringify(values)
       });
       setChangePassword(false);
+      setPasswordDialogError('');
       setMessageType('info');
       setMessage('Transaction complete: password changed.');
     } catch (error) {
-      setMessageType('warning');
-      setMessage(error.message);
+      setPasswordDialogError(error.message);
     }
   }
 
@@ -321,218 +338,13 @@ export default function App() {
         })
       });
       setToken(result.token);
+      setInlineLoginError('');
       setScreen('Menu');
     } catch {
       setMessageType('warning');
       setMessage('Invalid username or password');
+      setInlineLoginError('Invalid username or password');
     }
-  }
-
-  function insertItem() {
-    setItems([...items, { name: '', code: '', price: '0' }]);
-    setSelected(items.length);
-  }
-
-  function updateItem(rowIndex, key, value) {
-    setItems(items.map((item, index) => index === rowIndex ? { ...item, [key]: value } : item));
-  }
-
-  async function saveItems() {
-    let applied = 0;
-    try {
-      for (const item of items) {
-        const body = { name: item.name, code: item.code, price: item.price };
-        if (item.id) {
-          await api(`/items/${item.id}`, { method: 'PUT', body: JSON.stringify(body) });
-        } else {
-          await api('/items', { method: 'POST', body: JSON.stringify(body) });
-        }
-        applied += 1;
-      }
-      await loadItems();
-      setMessageType('info');
-      setMessage(`Transaction complete: ${applied} records applied and saved.`);
-    } catch (error) {
-      setMessageType('warning');
-      setMessage(error.message);
-    }
-  }
-
-  function deleteItem() {
-    const item = items[selected];
-    if (!item || !item.id) {
-      setItems(items.filter((_item, index) => index !== selected));
-      setSelected(Math.max(0, selected - 1));
-      return;
-    }
-    setConfirmation({
-      message: 'Delete the selected item?',
-      yes: async () => {
-        try {
-          await api(`/items/${item.id}`, { method: 'DELETE' });
-          await loadItems();
-          setConfirmation(null);
-          setMessageType('info');
-          setMessage(`Transaction complete: 1 records applied and saved.`);
-        } catch (error) {
-          setConfirmation(null);
-          setMessageType('warning');
-          setMessage(error.message);
-        }
-      }
-    });
-  }
-
-  function moveSelection(direction) {
-    if (!items.length) return;
-    if (direction === 'first') setSelected(0);
-    if (direction === 'prev') setSelected(index => Math.max(0, index - 1));
-    if (direction === 'next') setSelected(index => Math.min(items.length - 1, index + 1));
-    if (direction === 'last') setSelected(items.length - 1);
-  }
-
-  function openFind() {
-    setFindText('%');
-    setFindSelection(null);
-    setFindOpen(true);
-  }
-
-  function findRows() {
-    const needle = findText === '%' ? '' : findText.toLowerCase();
-    return items.filter(item =>
-      !needle ||
-      item.name?.toLowerCase().includes(needle) ||
-      item.code?.toLowerCase().includes(needle)
-    );
-  }
-
-  function chooseFoundItem() {
-    if (findSelection) {
-      const index = items.findIndex(item => String(item.id) === String(findSelection));
-      if (index >= 0) setSelected(index);
-    }
-    setFindOpen(false);
-  }
-
-  function insertItemsAllRow() {
-    if (focusBlock === 'product') {
-      setProducts([...products, { name: '' }]);
-      setProductSelected(products.length);
-      setParticulars([]);
-      setFormula([]);
-    } else if (focusBlock === 'particular') {
-      setParticulars([...particulars, { sr: particulars.length + 1, type: '', f_code: '', valid: 1 }]);
-      setParticularSelected(particulars.length);
-    } else {
-      setFocusBlock('formula');
-      setFormula([...formula, { item_id: '', item_name: '', rate: 0, value_per_kg: '0' }]);
-      setFormulaSelected(formula.length);
-    }
-  }
-
-  function updateProduct(rowIndex, key, value) {
-    setProducts(products.map((row, index) => index === rowIndex ? { ...row, [key]: value } : row));
-  }
-
-  function updateParticular(rowIndex, key, value) {
-    setParticulars(particulars.map((row, index) => index === rowIndex ? { ...row, [key]: value } : row));
-  }
-
-  function updateFormula(rowIndex, key, value) {
-    setFormula(formula.map((row, index) => index === rowIndex ? { ...row, [key]: value } : row));
-  }
-
-  async function saveItemsAll() {
-    try {
-      let product = products[productSelected];
-      if (!product) throw Error('Select or add a product');
-      let applied = 1;
-      if (product.id) {
-        await api(`/products/${product.id}`, {
-          method: 'PUT',
-          body: JSON.stringify({ name: product.name })
-        });
-      } else {
-        const created = await api('/products', {
-          method: 'POST',
-          body: JSON.stringify({ name: product.name })
-        });
-        product = { ...product, id: created.id };
-        setProducts(products.map((row, index) => index === productSelected ? product : row));
-      }
-
-      const real = particulars.filter(row => String(row.type || '').trim());
-      const result = await api(`/products/${product.id}/particulars`, {
-        method: 'PUT',
-        body: JSON.stringify({ particulars: real })
-      });
-      setParticulars(result);
-      applied += result.length;
-
-      let target = result[particularSelected] || null;
-      if (!target) {
-        target = await api(`/products/${product.id}/default-particular`, { method: 'POST' });
-      }
-      if (target) {
-        await api(`/products/particular/${target.id}/formula`, {
-          method: 'PUT',
-          body: JSON.stringify({
-            lines: formula.map(row => ({
-              item_id: row.item_id,
-              value_per_kg: row.value_per_kg
-            }))
-          })
-        });
-      }
-      await loadProducts();
-      setMessageType('info');
-      setMessage(`Transaction complete: ${applied} records applied and saved.`);
-    } catch (error) {
-      setMessageType('warning');
-      setMessage(error.message);
-    }
-  }
-
-  function deleteItemsAll() {
-    setConfirmation({
-      message: 'Delete the selected record?',
-      yes: async () => {
-        try {
-          if (focusBlock === 'product') {
-            const product = products[productSelected];
-            if (product?.id) await api(`/products/${product.id}`, { method: 'DELETE' });
-            await loadProducts();
-          } else if (focusBlock === 'particular') {
-            const particular = particulars[particularSelected];
-            if (particular?.id) {
-              setParticulars(particulars.filter((_row, index) => index !== particularSelected));
-              setFormula([]);
-            }
-
-            async function copyFormulaFrom() {
-              if (!copySelection) return;
-              const target = await api(`/products/particular/${copySelection}/formula`);
-              setFormula(target.map(row => ({
-                item_id: row.item_id,
-                item_name: row.item_name,
-                rate: row.rate,
-                value_per_kg: String(row.value_per_kg)
-              })));
-              setCopyLookup(false);
-            }
-          } else {
-            setFormula(formula.filter((_row, index) => index !== formulaSelected));
-          }
-          setConfirmation(null);
-          setMessageType('info');
-          setMessage('Transaction complete: 1 records applied and saved.');
-        } catch (error) {
-          setConfirmation(null);
-          setMessageType('warning');
-          setMessage(error.message);
-        }
-      }
-    });
   }
 
   if (passwordGate) {
@@ -540,10 +352,14 @@ export default function App() {
       <header className="menu-band"><span>{company}</span></header>
       <PasswordDialog
         changeMode={changePassword}
+        error={passwordDialogError}
         onOk={unlockItems}
         onCancel={() => { clearUnlock(); setPasswordGate(false); setChangePassword(false); setScreen('Menu'); }}
         onChangePassword={values => {
-          if (!changePassword) setChangePassword(true);
+          if (!changePassword) {
+            setPasswordDialogError('');
+            setChangePassword(true);
+          }
           else changeAdminPassword(values);
         }}
       />
@@ -559,9 +375,13 @@ export default function App() {
     return <main className="login-screen">
       <header className="login-header"><span>{company}</span></header>
       <form className="login-panel" onSubmit={login}>
-        <label><span>Username</span><input name="username" defaultValue="admin" /></label>
-        <label><span>Password</span><input name="password" type="password" /></label>
-        <button type="submit">Login</button>
+        <label><span>Username</span><input name="username" autoFocus defaultValue="admin" onChange={() => setInlineLoginError('')} /></label>
+        <label><span>Password</span><span className="login-password">
+          <input name="password" type={showLoginPassword ? 'text' : 'password'} onChange={() => setInlineLoginError('')} />
+          <button type="button" onClick={() => setShowLoginPassword(value => !value)}>{showLoginPassword ? 'Hide' : 'Show'}</button>
+        </span></label>
+        {inlineLoginError && <div className="inline-error">{inlineLoginError}</div>}
+        <button type="submit" className="primary login-submit">Login</button>
       </form>
       <MessageBox message={message} type={messageType} close={() => setMessage('')} />
     </main>;
@@ -580,6 +400,28 @@ export default function App() {
             className="menu-bar"
             style={{ width }}
             key={entry.label}
+            tabIndex={0}
+            ref={element => { menuRefs.current[index] = element; }}
+            onFocus={() => {
+              setMenuFocus(index);
+              if (entry.children) setFlyout(true);
+            }}
+            onKeyDown={event => {
+              if (entry.children && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                event.preventDefault();
+                const child = event.key === 'ArrowDown' ? entry.children[0] : entry.children[entry.children.length - 1];
+                flyoutRefs.current[entry.label + child]?.focus();
+              }
+            }}
+            onMouseEnter={() => {
+              if (entry.children) setFlyout(true);
+              else if (menuFlyoutTimer.current) clearTimeout(menuFlyoutTimer.current);
+            }}
+            onMouseLeave={() => {
+              if (entry.children) {
+                menuFlyoutTimer.current = setTimeout(() => setFlyout(false), 150);
+              }
+            }}
             onClick={event => {
               event.stopPropagation();
               if (entry.children) setFlyout(current => !current);
@@ -588,14 +430,37 @@ export default function App() {
             }}
           >
             <span>{entry.label}</span>
-            {entry.children && flyout && <aside className="menu-flyout">
+            {entry.children && flyout && <aside className="menu-flyout"
+              role="menu"
+              onMouseEnter={() => menuFlyoutTimer.current && clearTimeout(menuFlyoutTimer.current)}
+              onMouseLeave={() => { menuFlyoutTimer.current = setTimeout(() => setFlyout(false), 150); }}>
               {entry.children.map(child => {
                 const childWidth = 267 + 53 * 0.25;
                 return <div
                   className="menu-bar"
                   style={{ width: childWidth }}
                   key={child}
+                  role="menuitem"
+                  tabIndex={0}
+                  ref={element => { flyoutRefs.current[entry.label + child] = element; }}
+                  onFocus={() => setFlyout(true)}
                   onClick={event => { event.stopPropagation(); enterScreen(child); }}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      enterScreen(child);
+                    }
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const childIndex = entry.children.indexOf(child);
+                      const next = event.key === 'ArrowDown'
+                        ? Math.min(entry.children.length - 1, childIndex + 1)
+                        : Math.max(0, childIndex - 1);
+                      flyoutRefs.current[entry.label + entry.children[next]]?.focus();
+                    }
+                  }}
                 >{child}</div>;
               })}
             </aside>}
@@ -606,13 +471,27 @@ export default function App() {
     </main>;
   }
 
+  if (screen === 'Items') {
+    return <ItemsPage company={company} onClose={() => setScreen('Menu')} />;
+  }
+
+  if (screen === 'Items All') {
+    return <ItemsAllPage company={company} onClose={() => {
+      clearUnlock();
+      setScreen('Menu');
+    }} />;
+  }
+
   if (screen === 'Production') {
-    const realParticularRequired = Boolean(
-      productionForm.product_id &&
-      !productionForm.shade &&
-      productionLookupRows.length === 0
-    );
-    const total = materialLines.find(row => row.total)?.qty || '0.000';
+    const totalQty = materialLines.reduce((sum, row) => sum.plus(safeDecimal(row.qty)), new Decimal(0));
+    const allRatesKnown = materialLines.length > 0 && materialLines.every(row => row.rate != null);
+    const totalCost = allRatesKnown
+      ? materialLines.reduce((sum, row) => sum.plus(safeDecimal(row.amount)), new Decimal(0))
+      : null;
+    const qtyInKg = safeDecimal(productionForm.quantity)
+      .times(productionForm.unit === 'GALLON' ? 100 : 1);
+    const costPerKg = totalCost && qtyInKg.gt(0) ? totalCost.div(qtyInKg) : null;
+    const printQuantity = Number(productionForm.quantity || 0).toFixed(3).replace(/\.?0+$/, '');
     return <main className="child-screen production-screen">
       <TitleStrip title={`${company} - [Production]`} onClose={() => setScreen('Menu')} />
       <Toolbar actions={[
@@ -637,27 +516,30 @@ export default function App() {
                 updateProductionField('prod_date', event.target.value)} />
             </label>
             <label>Item
-              <span className="lookup-field">
-                <input readOnly value={productionForm.product_name} />
-                <button type="button" onClick={() => openProductionLookup('product')}>...</button>
-              </span>
+              <button type="button" className="lookup-field-button"
+                ref={productionItemLookupRef}
+                onClick={() => openProductionLookup('product')}>
+                <span>{productionForm.product_name || 'Select product'}</span><span>...</span>
+              </button>
             </label>
             <label>Colour/Shade
-              <span className="lookup-field">
-                <input readOnly value={productionForm.shade} />
-                <button type="button" onClick={() => openProductionLookup('shade')}
-                  disabled={!productionForm.product_id}>...</button>
-              </span>
+              <button type="button" className="lookup-field-button"
+                ref={productionShadeLookupRef}
+                onClick={() => openProductionLookup('shade')}
+                disabled={!productionForm.product_id || productionShadeOptions.length === 0}>
+                <span>{productionForm.shade || 'Select colour/shade'}</span><span>...</span>
+              </button>
             </label>
             <label>Quantity
               <span className="quantity-unit">
-                <input type="number" value={productionForm.quantity}
+                <input ref={productionQuantityRef} type="number" value={productionForm.quantity}
                   onChange={event => updateProductionField('quantity', event.target.value)} />
-                <select value={productionForm.unit}
-                  onChange={event => updateProductionField('unit', event.target.value)}>
-                  <option>KG</option>
-                  <option>GALLON</option>
-                </select>
+                <span className="unit-segment" role="group" aria-label="Production unit">
+                  {['KG', 'GALLON'].map(unit => <button key={unit} type="button"
+                    aria-pressed={productionForm.unit === unit}
+                    className={productionForm.unit === unit ? 'active' : ''}
+                    onClick={() => updateProductionField('unit', unit)}>{unit}</button>)}
+                </span>
               </span>
             </label>
             <button type="button" className="load-usage"
@@ -667,17 +549,24 @@ export default function App() {
         <section className="material-grid">
           <BlockCaption teal>Material</BlockCaption>
           <table className="legacy-grid production-grid">
-            <thead><tr><th style={{ width: 70 }}>Sr</th><th>Item Name</th><th style={{ width: 140 }}>Qty Used</th></tr></thead>
+            <thead><tr><th style={{ width: 56 }}>Sr</th><th>Item Name</th>
+              <th style={{ width: 120 }}>Qty Used</th><th style={{ width: 110 }}>Rate</th>
+              <th style={{ width: 130 }}>Amount</th></tr></thead>
             <tbody>
-              {materialLines.map((row, index) => <tr key={`${row.item_name}-${index}`} className={row.total ? 'total-row' : ''}>
+              {materialLines.map((row, index) => <tr key={`${row.item_name}-${index}`}>
                 <td className="row-selector">{row.sr}</td>
                 <td>{row.item_name}</td>
-                <td className="qty-cell">{row.qty}</td>
+                <td className="qty-cell">{Number(row.qty).toFixed(3)}</td>
+                <td className="qty-cell">{row.rate == null ? '—' : money(row.rate)}</td>
+                <td className="qty-cell">{row.amount == null ? '—' : money(row.amount)}</td>
               </tr>)}
-              {Array.from({ length: Math.max(0, 8 - materialLines.length) }).map((_row, index) =>
-                <tr key={`empty-${index}`}><td className="row-selector"></td><td></td><td></td></tr>)}
             </tbody>
           </table>
+          <div className="production-cost-footer">
+            <span>Total Qty <strong>{totalQty.toFixed(3)}</strong></span>
+            <span>Total Cost <strong>{totalCost == null ? '—' : money(totalCost)}</strong></span>
+            <span>Cost per KG <strong>{costPerKg == null ? '—' : money(costPerKg)}</strong></span>
+          </div>
         </section>
       </div>
       {productionLookup && <FindPopup
@@ -689,21 +578,24 @@ export default function App() {
         )}
         value="%"
         onValue={() => {}}
-        onFind={id => {
+        onFind={() => {}}
+        onOk={id => {
           const row = productionLookupRows.find(candidate => String(candidate.id) === String(id));
           if (row) chooseProductionLookup(productionLookup === 'Item'
             ? { id: row.id, name: row.name }
             : { id: row.id, type: row.type });
+          else setProductionLookup('');
         }}
-        onOk={() => setProductionLookup('')}
         onCancel={() => setProductionLookup('')}
       />}
       {confirmation && <MessageBox
         message={confirmation.message}
         type="question"
         confirmation
+        threeChoice={confirmation.threeChoice}
         onYes={confirmation.yes}
-        onNo={() => setConfirmation(null)}
+        onNo={confirmation.no || (() => setConfirmation(null))}
+        onCancel={confirmation.cancel || (() => setConfirmation(null))}
       />}
       <MessageBox message={message} type={messageType} close={() => setMessage('')} />
       {printPreview && <div className="modal-shade print-modal">
@@ -717,228 +609,23 @@ export default function App() {
           </div>
           <article className="print-sheet">
             <div className="print-block">
-              <div className="print-line">{productionForm.prod_no}</div>
-              <div className="print-line">{productionForm.product_name}</div>
-              {productionForm.shade && <div className="print-line">{productionForm.shade}</div>}
-              <div className="print-qty">Qty: <span>{Number(productionForm.quantity).toFixed(0)}</span> {productionForm.unit === 'GALLON' ? 'GLN' : 'KG'}</div>
+              <div className="print-header-row"><strong>{productionForm.prod_no}</strong><span>Date: {productionForm.prod_date}</span></div>
+              <div className="print-product">{productionForm.product_name}</div>
+              {productionForm.shade && <div className="print-shade">{productionForm.shade}</div>}
+              <div className="print-qty">Qty: {printQuantity} {productionForm.unit === 'GALLON' ? 'GLN' : 'KG'}</div>
             </div>
             <table className="print-table">
               <thead><tr><th>Item Name</th><th>Qty</th><th>Remarks</th></tr></thead>
               <tbody>
                 {materialLines.filter(row => !row.total).map(row =>
-                  <tr key={`${row.sr}-${row.item_name}`}><td>{row.item_name}</td><td>{row.qty}</td><td></td></tr>)}
+                  <tr key={`${row.sr}-${row.item_name}`}><td>{row.item_name}</td><td>{Number(row.qty).toFixed(3)}</td><td></td></tr>)}
               </tbody>
-              <tfoot><tr><td>Total:</td><td>{total}</td><td></td></tr></tfoot>
+              <tfoot><tr><td>Total:</td><td>{totalQty.toFixed(3)}</td><td></td></tr></tfoot>
             </table>
+            <div className="print-page-number">Page 1 of 1</div>
           </article>
         </div>
       </div>}
-    </main>;
-  }
-
-  if (screen === 'Items All') {
-    const product = products[productSelected];
-    const particular = particulars[particularSelected];
-    const totalValue = formula.reduce((sum, row) =>
-      sum + (Number(row.value_per_kg) || 0), 0);
-    const totalCost = formula.reduce((sum, row) =>
-      sum + ((Number(row.value_per_kg) || 0) * (Number(row.rate) || 0)), 0);
-    return <main className="child-screen items-all-screen">
-      <TitleStrip title={`${company} - [Items All]`} onClose={() => {
-        clearUnlock();
-        setScreen('Menu');
-      }} />
-      <Toolbar actions={[
-        { label: 'Insert', onClick: insertItemsAllRow },
-        { label: 'Save', onClick: saveItemsAll },
-        { label: 'Delete', onClick: deleteItemsAll },
-        { label: 'Find', onClick: () => setItemLookup(true) }
-      ]} />
-      <div className="items-all-top">
-        <section>
-          <BlockCaption>ITEM LIST</BlockCaption>
-          <LegacyGrid
-            columns={[
-              { key: 'id', title: 'ID', width: 70, readOnly: true },
-              { key: 'name', title: 'Name' }
-            ]}
-            rows={products}
-            selected={productSelected}
-            onSelect={index => selectProduct(index)}
-            onChange={updateProduct}
-            fillers={6}
-          />
-        </section>
-        <section>
-          <BlockCaption>PARTICULARS</BlockCaption>
-          <LegacyGrid
-            columns={[
-              { key: 'sr', title: 'Sr.', width: 60, readOnly: true },
-              { key: 'type', title: 'Type', width: '50%' },
-              { key: 'f_code', title: 'F.Code', width: 100, readOnly: true },
-              { key: 'valid', title: 'Valid', width: 70, type: 'checkbox' }
-            ]}
-            rows={particulars.map((row, index) => ({
-              ...row,
-              sr: row.sr || index + 1,
-              f_code: row.f_code || `${product?.id || ''}-${index + 1}`
-            }))}
-            selected={particularSelected}
-            onSelect={index => selectParticular(index)}
-            onChange={updateParticular}
-            fillers={6}
-          />
-        </section>
-      </div>
-      <section className="formula-section">
-        <BlockCaption>FORMULA</BlockCaption>
-        <span className="formula-caption">
-          for: {product?.name || ''} / {particular?.type || '(Default)'}
-        </span>
-        <button
-          type="button"
-          className="copy-formula"
-          onClick={async () => {
-            setCopySelection(null);
-            const rows = [];
-            for (const productRow of products) {
-              const particularRows = await api(`/products/${productRow.id}/particulars`);
-              particularRows.forEach(particularRow => rows.push({
-                id: particularRow.id,
-                name: `${productRow.name} / ${particularRow.type}`
-              }));
-            }
-            setCopyRows(rows);
-            setCopyLookup(true);
-          }}
-        >Copy Formula From…</button>
-        <LegacyGrid
-          columns={[
-            { key: 'item_id', title: 'ID', width: 70, readOnly: true },
-            { key: 'item_name', title: 'Item Name', width: '42%' },
-            { key: 'value_per_kg', title: 'Value', width: '18%', type: 'number' },
-            { key: 'rate', title: 'Rate', width: '18%', readOnly: true },
-            { key: 'cost', title: 'Cost Value', width: '18%', readOnly: true }
-          ]}
-          rows={[
-            ...formula.map(row => ({
-              ...row,
-              item_name: row.item_name || '',
-              rate: Number(row.rate || 0).toFixed(2),
-              cost: ((Number(row.value_per_kg) || 0) * (Number(row.rate) || 0)).toFixed(3)
-            })),
-            {
-              item_id: '',
-              item_name: 'Total',
-              value_per_kg: totalValue.toFixed(6),
-              rate: '',
-              cost: totalCost.toFixed(3),
-              readonlyTotal: true
-            }
-          ]}
-          selected={formulaSelected}
-          onSelect={setFormulaSelected}
-          onChange={updateFormula}
-          fillers={4}
-        />
-        {Math.abs(totalValue - 1) > 0.001 &&
-          <div className="formula-warning">
-            Formula total is {totalValue.toFixed(6)}, expected 1.000 per kg
-          </div>}
-      </section>
-      {copyLookup && <FindPopup
-        title="Copy Formula From"
-        rows={copyRows}
-        value=""
-        onValue={() => {}}
-        onFind={setCopySelection}
-        onOk={() => {
-          if (formula.length) {
-            setCopyLookup(false);
-            setConfirmation({
-              message: 'Replace the current formula?',
-              yes: async () => {
-                await copyFormulaFrom();
-                setConfirmation(null);
-              }
-            });
-          } else copyFormulaFrom();
-        }}
-        onCancel={() => setCopyLookup(false)}
-      />}
-      {itemLookup && <FindPopup
-        title="Item Name"
-        rows={items}
-        value={findText}
-        onValue={setFindText}
-        onFind={setFindSelection}
-        onOk={() => {
-          const item = items.find(row => String(row.id) === String(findSelection));
-          if (item && formulaSelected >= 0) {
-            setFormula(formula.map((row, index) =>
-              index === formulaSelected
-                ? { ...row, item_id: item.id, item_name: item.name, rate: item.price }
-                : row
-            ));
-          }
-          setItemLookup(false);
-        }}
-        onCancel={() => setItemLookup(false)}
-      />}
-      {confirmation && <MessageBox
-        message={confirmation.message}
-        type="question"
-        confirmation
-        onYes={confirmation.yes}
-        onNo={() => setConfirmation(null)}
-      />}
-      <MessageBox message={message} type={messageType} close={() => setMessage('')} />
-    </main>;
-  }
-
-  if (screen === 'Items') {
-    return <main className="child-screen">
-      <TitleStrip title={`${company} - [Items]`} onClose={() => setScreen('Menu')} />
-      <Toolbar actions={[
-        { label: 'Insert', onClick: insertItem },
-        { label: 'Save', onClick: saveItems },
-        { label: 'Delete', onClick: deleteItem },
-        { label: 'First', onClick: () => moveSelection('first') },
-        { label: 'Prev', onClick: () => moveSelection('prev') },
-        { label: 'Next', onClick: () => moveSelection('next') },
-        { label: 'Last', onClick: () => moveSelection('last') },
-        { label: 'Find', onClick: openFind }
-      ]} />
-      <BlockCaption>ITEM LIST</BlockCaption>
-      <LegacyGrid
-        columns={[
-          { key: 'id', title: 'ID', width: 70, readOnly: true },
-          { key: 'name', title: 'Name', width: '35%' },
-          { key: 'code', title: 'Code', width: '25%' },
-          { key: 'price', title: 'Price', width: '20%', type: 'number' }
-        ]}
-        rows={items}
-        selected={selected}
-        onSelect={setSelected}
-        onChange={updateItem}
-      />
-      {findOpen && <FindPopup
-        title="Name"
-        rows={findRows()}
-        value={findText}
-        onValue={setFindText}
-        onFind={setFindSelection}
-        onOk={chooseFoundItem}
-        onCancel={() => setFindOpen(false)}
-      />}
-      {confirmation && <MessageBox
-        message={confirmation.message}
-        type="question"
-        confirmation
-        onYes={confirmation.yes}
-        onNo={() => setConfirmation(null)}
-      />}
-      <MessageBox message={message} type={messageType} close={() => setMessage('')} />
     </main>;
   }
 

@@ -11,6 +11,8 @@
 
 Open the Vite URL shown during development. Default login: `admin` / `gsn123`.
 Items All uses the admin password as its unlock password.
+Items and Items All use read-only lists with modal forms; product formulas are edited in a costing window.
+Production shows material rates and costs on screen. Print preview and printed sheets intentionally contain no prices.
 
 ## Database and factory rule
 

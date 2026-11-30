@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import Decimal from 'decimal.js';
+import { addParticularCosts, particularCostPerKg } from '../lib/cost.js';
 
 export default function products(db) {
   const router = Router();
@@ -39,9 +40,10 @@ export default function products(db) {
 
   router.get('/:id/particulars', (req, res) => {
     const id = Number(req.params.id);
-    res.json(db.prepare(
+    const particulars = db.prepare(
       'SELECT id,product_id,sr,type,f_code,valid FROM particulars WHERE product_id=? AND type IS NOT NULL ORDER BY sr'
-    ).all(id));
+    ).all(id);
+    res.json(addParticularCosts(db, particulars));
   });
 
   router.post('/:id/default-particular', (req, res) => {
@@ -51,7 +53,7 @@ export default function products(db) {
     ).get(productId);
     if (real) return res.status(400).json({ error: 'Product already has real particulars' });
     let particular = db.prepare(
-      'SELECT id FROM particulars WHERE product_id=? AND type IS NULL LIMIT 1'
+      'SELECT id,sr FROM particulars WHERE product_id=? AND type IS NULL LIMIT 1'
     ).get(productId);
     if (!particular) {
       const fCode = `${productId}-1`;
@@ -59,8 +61,19 @@ export default function products(db) {
         'INSERT INTO particulars(product_id,sr,type,f_code,valid) VALUES(?,1,NULL,?,1)'
       ).run(productId, fCode);
       particular = { id: result.lastInsertRowid };
+    } else if (particular.sr !== 1) {
+      db.prepare('UPDATE particulars SET sr=1,f_code=?,valid=1 WHERE id=?')
+        .run(`${productId}-1`, particular.id);
     }
-    res.json({ id: particular.id, product_id: productId, sr: 1, type: null, f_code: `${productId}-1`, valid: 1 });
+    res.json({
+      id: particular.id,
+      product_id: productId,
+      sr: 1,
+      type: null,
+      f_code: `${productId}-1`,
+      valid: 1,
+      cost_per_kg: particularCostPerKg(db, particular.id)
+    });
   });
 
   router.put('/:id/particulars', (req, res) => {
@@ -80,7 +93,25 @@ export default function products(db) {
     }
 
     const save = db.transaction(() => {
-      db.prepare('DELETE FROM particulars WHERE product_id=?').run(productId);
+      let direct = db.prepare(
+        'SELECT id FROM particulars WHERE product_id=? AND type IS NULL LIMIT 1'
+      ).get(productId);
+      if (realRows.length) {
+        if (direct) {
+          db.prepare('UPDATE particulars SET sr=0,f_code=? WHERE id=?')
+            .run(`${productId}-1`, direct.id);
+        } else {
+          const result = db.prepare(
+            'INSERT INTO particulars(product_id,sr,type,f_code,valid) VALUES(?,0,NULL,?,1)'
+          ).run(productId, `${productId}-1`);
+          direct = { id: result.lastInsertRowid };
+        }
+      }
+      db.prepare('DELETE FROM particulars WHERE product_id=? AND type IS NOT NULL').run(productId);
+      if (!realRows.length && direct) {
+        db.prepare('UPDATE particulars SET sr=1,f_code=?,valid=1 WHERE id=?')
+          .run(`${productId}-1`, direct.id);
+      }
       let sr = 1;
       for (const row of realRows) {
         const type = String(row.type).trim();
@@ -92,9 +123,10 @@ export default function products(db) {
       }
     });
     save();
-    res.json(db.prepare(
-      'SELECT id,product_id,sr,type,f_code,valid FROM particulars WHERE product_id=? ORDER BY sr'
-    ).all(productId));
+    const particulars = db.prepare(
+      'SELECT id,product_id,sr,type,f_code,valid FROM particulars WHERE product_id=? AND type IS NOT NULL ORDER BY sr'
+    ).all(productId);
+    res.json(addParticularCosts(db, particulars));
   });
 
   router.get('/particular/:id/formula', (req, res) => {
