@@ -155,7 +155,7 @@ export default function products(db) {
       if (!db.prepare('SELECT id FROM items WHERE id=?').get(itemId)) {
         return res.status(400).json({ error: 'Formula item not found' });
       }
-      if (!/^\d+(?:\.\d{1,6})?$/.test(text) || new Decimal(text).lte(0)) {
+      if (!/^(?:\d+(?:\.\d{0,6})?|\.\d{1,6})$/.test(text) || new Decimal(text).lte(0)) {
         return res.status(400).json({ error: 'Value must be numeric, greater than 0, and have at most 6 decimals' });
       }
       if (itemIds.has(itemId)) return res.status(400).json({ error: 'Duplicate material in formula' });

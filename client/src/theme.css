@@ -104,6 +104,10 @@ button:disabled:hover { transform:none; box-shadow:none; }
 .production-grid td { background:#fff; padding:6px 10px; }
 .production-grid td.qty-cell { text-align:right; padding-right:12px; background:var(--cell-grey); font-variant-numeric:tabular-nums; }
 .production-grid td:not(.row-selector):not(.qty-cell) { background:var(--cell-grey); }
+.production-grid tfoot td { height:42px; background:#CECCB7; }
+.production-grid tfoot td:last-child { text-align:right; padding:6px 12px; }
+.lookup-hint { color:#555; font-size:11px; font-weight:normal; }
+.production-form label > .lookup-hint { grid-column:2; justify-self:start; margin-top:-8px; }
 
 .modal-shade { position:fixed; inset:0; background:rgba(0,0,0,.35); display:grid; place-items:center; z-index:20; padding:16px; }
 .message-box,.find-popup,.password-dialog { width:440px; max-width:calc(100vw - 32px); background:var(--khaki); border:1px solid #555; border-radius:6px; box-shadow:0 8px 24px rgba(0,0,0,.25); overflow:hidden; }
@@ -173,7 +177,7 @@ button:disabled:hover { transform:none; box-shadow:none; }
 .phase5-form { display:grid; gap:12px; padding:18px; overflow:auto; }
 .phase5-form label { display:grid; gap:5px; font-weight:bold; }
 .phase5-form input { width:100%; height:40px; padding:6px 9px; border:1px solid #68685B; border-radius:4px; background:white; }
-.phase5-form input[type=number] { text-align:right; font-variant-numeric:tabular-nums; }
+.phase5-form input[inputmode=decimal] { text-align:right; font-variant-numeric:tabular-nums; }
 .phase5-form .inline-error { padding:4px 0; }
 .phase5-modal-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; padding:10px 14px 14px; }
 .phase5-modal-actions button { min-height:38px; padding:5px 13px; border:1px solid #777; border-radius:5px; background:#F8F5E9; font-weight:bold; }
@@ -260,10 +264,6 @@ button:disabled:hover { transform:none; box-shadow:none; }
 .phase5-copy-list { max-height:300px; display:flex; flex-direction:column; overflow:auto; margin-top:10px; padding:4px; border:1px solid #aaa; background:white; }
 .phase5-copy-list .phase5-empty { height:auto !important; padding:18px; }
 
-.production-cost-footer { min-height:58px; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 12px; border:1px solid #999782; border-top:0; background:#eeeddd; font-weight:bold; }
-.production-cost-footer span { display:grid; gap:2px; }
-.production-cost-footer strong { font-size:17px; font-variant-numeric:tabular-nums; }
-
 .print-modal { background:rgba(0,0,0,.45); overflow:auto; }
 .print-preview-shell { width:210mm; max-width:96vw; max-height:96vh; overflow:auto; background:#777; border:1px solid #333; }
 .print-toolbar { position:sticky; top:0; z-index:2; height:42px; background:var(--khaki); display:flex; align-items:center; justify-content:space-between; padding:6px 10px; }
@@ -310,7 +310,6 @@ button:disabled:hover { transform:none; box-shadow:none; }
   .formula-entry-actions,.copy-formula-button { grid-column:1/-1; }
   .phase5-formula-footer { grid-template-columns:1fr; }
   .formula-cost-gallon,.phase5-formula-footer .phase5-modal-actions { grid-column:1; grid-row:auto; }
-  .production-cost-footer { flex-wrap:wrap; }
 }
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { scroll-behavior:auto !important; animation-duration:.01ms !important; transition-duration:.01ms !important; }

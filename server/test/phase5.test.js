@@ -35,7 +35,7 @@ async function authorize(base) {
   return { ...headers, Authorization: `Bearer ${token}`, 'X-Unlock': unlock };
 }
 
-test('production cost calculations and saved line rates use decimal snapshots', async t => {
+test('production calculations and saved material quantities use decimal snapshots', async t => {
   const { base, db } = setup(t);
   const headers = await authorize(base);
   const firstItem = db.prepare('INSERT INTO items(name,code,price) VALUES(?,?,?)')
@@ -66,7 +66,7 @@ test('production cost calculations and saved line rates use decimal snapshots', 
     base + `/api/production/lookup/products/${product.lastInsertRowid}/particulars`,
     { headers }
   );
-  assert.equal((await response.json())[0].cost_per_kg, 0.3375);
+  await response.json();
 
   response = await fetch(base + '/api/production/calculate', {
     method: 'POST', headers,
@@ -80,10 +80,6 @@ test('production cost calculations and saved line rates use decimal snapshots', 
   const calculated = await response.json();
   assert.equal(calculated.qty_in_kg, 100);
   assert.equal(calculated.total, '37.500');
-  assert.equal(calculated.total_cost, 33.75);
-  assert.deepEqual(calculated.lines.map(line => [line.rate, line.amount]), [
-    [2.5, 31.25], [0.1, 2.5]
-  ]);
 
   response = await fetch(base + '/api/production', {
     method: 'POST', headers,
@@ -103,9 +99,6 @@ test('production cost calculations and saved line rates use decimal snapshots', 
 
   response = await fetch(base + `/api/production/${saved.id}`, { headers });
   const production = await response.json();
-  assert.deepEqual(production.lines.map(line => [line.rate, line.amount]), [
-    [2.5, 31.25], [0.1, 2.5]
-  ]);
 
   const defaultProduct = db.prepare('INSERT INTO products(name) VALUES(?)').run('Default paint');
   response = await fetch(base + `/api/products/${defaultProduct.lastInsertRowid}/default-particular`, {
@@ -128,8 +121,6 @@ test('production cost calculations and saved line rates use decimal snapshots', 
   ).run(oldProduction.lastInsertRowid, 'Legacy item', 2, 1);
   response = await fetch(base + `/api/production/${oldProduction.lastInsertRowid}`, { headers });
   const oldLine = (await response.json()).lines[0];
-  assert.equal(oldLine.rate, null);
-  assert.equal(oldLine.amount, null);
 });
 
 test('production line rate migration is idempotent and leaves existing rates null', t => {

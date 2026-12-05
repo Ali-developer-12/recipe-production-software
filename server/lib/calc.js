@@ -20,22 +20,14 @@ export function calculateLines(formulaLines, quantity, unit) {
     : new Decimal(String(quantity));
   const lines = formulaLines.map(line => {
     const qty = new Decimal(String(line.value_per_kg)).times(qtyInKg).toFixed(3);
-    const rate = new Decimal(String(line.rate ?? 0));
-    const amount = rate.times(new Decimal(qty)).toDecimalPlaces(2);
     return {
       item_name: line.item_name,
-      qty,
-      rate: rate.toNumber(),
-      amount: amount.toNumber()
+      qty
     };
   });
   const total = lines.reduce(
     (sum, line) => sum.plus(new Decimal(line.qty)),
     new Decimal(0)
   ).toFixed(3);
-  const totalCost = lines.reduce(
-    (sum, line) => sum.plus(new Decimal(line.amount)),
-    new Decimal(0)
-  );
-  return { lines, total, qty_in_kg: qtyInKg.toNumber(), total_cost: totalCost.toNumber() };
+  return { lines, total, qty_in_kg: qtyInKg.toNumber() };
 }

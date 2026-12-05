@@ -17,7 +17,7 @@ export default function items(db) {
     const priceText = String(body.price ?? '').trim();
     if (!name || !code) return 'Name and code are required';
     if (!priceText || !Number.isFinite(Number(priceText)) ||
-        Number(priceText) < 0 || !/^\d+(?:\.\d{1,3})?$/.test(priceText)) {
+        Number(priceText) < 0 || !/^(?:\d+(?:\.\d{0,3})?|\.\d{1,3})$/.test(priceText)) {
       return 'Price must be numeric, non-negative, and have at most 3 decimals';
     }
     if (db.prepare('SELECT id FROM items WHERE name = ? COLLATE NOCASE AND id <> ?').get(name, id)) {

@@ -6,8 +6,9 @@ import {
   TitleStrip, Toolbar, BlockCaption, FindPopup, MessageBox, PasswordDialog
 } from './components/Legacy.jsx';
 import { ItemsAllPage, ItemsPage } from './components/Phase5.jsx';
+import DecimalInput from './components/DecimalInput.jsx';
+import useArrowNav from './components/useArrowNav.js';
 
-const moneyFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const safeDecimal = value => {
   try {
     const result = new Decimal(value || 0);
@@ -16,7 +17,6 @@ const safeDecimal = value => {
     return new Decimal(0);
   }
 };
-const money = value => moneyFormat.format(safeDecimal(value).toNumber());
 
 export default function App() {
   const [screen, setScreen] = useState('Login');
@@ -37,6 +37,7 @@ export default function App() {
   });
   const [materialLines, setMaterialLines] = useState([]);
   const [productionLookup, setProductionLookup] = useState('');
+  const [productionLookupSearch, setProductionLookupSearch] = useState('');
   const [productionLookupRows, setProductionLookupRows] = useState([]);
   const [productionShadeOptions, setProductionShadeOptions] = useState([]);
   const [printPreview, setPrintPreview] = useState(false);
@@ -45,10 +46,14 @@ export default function App() {
   const [menuFocus, setMenuFocus] = useState(0);
   const menuFlyoutTimer = useRef(null);
   const productionQuantityRef = useRef(null);
+  const productionFormRef = useRef(null);
+  const loginRef = useRef(null);
   const productionItemLookupRef = useRef(null);
   const productionShadeLookupRef = useRef(null);
   const menuRefs = useRef([]);
   const flyoutRefs = useRef([]);
+  useArrowNav(productionFormRef, { trapTab: false, active: screen === 'Production' });
+  useArrowNav(loginRef, { trapTab: false, autoFocus: true, active: screen === 'Login' });
 
   useEffect(() => {
     api('/config').then(result => setCompany(result.companyName)).catch(() => {});
@@ -72,6 +77,10 @@ export default function App() {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
         event.preventDefault();
         if (screen === 'Production') loadProduction();
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p' && screen === 'Production') {
+        event.preventDefault();
+        setPrintPreview(true);
       }
       if (event.key === 'Delete' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
         if (screen === 'Production') deleteProduction();
@@ -162,9 +171,7 @@ export default function App() {
       setMaterialLines(result.lines.map((line, index) => ({
         sr: index + 1,
         item_name: line.item_name,
-        qty: line.qty,
-        rate: line.rate,
-        amount: line.amount
+        qty: line.qty
       })));
     } catch (error) {
       setMaterialLines([]);
@@ -173,7 +180,8 @@ export default function App() {
     }
   }
 
-  async function openProductionLookup(type) {
+  async function openProductionLookup(type, initialSearch = '') {
+    setProductionLookupSearch(initialSearch);
     if (type === 'product') {
       setProductionLookup('Item');
       setProductionLookupRows(await api('/production/lookup/products'));
@@ -195,6 +203,7 @@ export default function App() {
       };
       setProductionForm(next);
       setProductionLookup('');
+      setProductionLookupSearch('');
       api(`/production/lookup/products/${row.id}/particulars`).then(options => {
         setProductionShadeOptions(options);
         if (options.length === 0) {
@@ -209,6 +218,7 @@ export default function App() {
       const next = { ...productionForm, particular_id: row.id, shade: row.type };
       setProductionForm(next);
       setProductionLookup('');
+      setProductionLookupSearch('');
       calculateProduction(next);
       setTimeout(() => productionQuantityRef.current?.focus(), 0);
     }
@@ -269,8 +279,6 @@ export default function App() {
       sr: lineIndex + 1,
       item_name: line.item_name,
       qty: Number(line.qty).toFixed(3),
-      rate: line.rate,
-      amount: line.amount
     })));
   }
 
@@ -374,7 +382,7 @@ export default function App() {
   if (screen === 'Login') {
     return <main className="login-screen">
       <header className="login-header"><span>{company}</span></header>
-      <form className="login-panel" onSubmit={login}>
+      <form ref={loginRef} className="login-panel" onSubmit={login}>
         <label><span>Username</span><input name="username" autoFocus defaultValue="admin" onChange={() => setInlineLoginError('')} /></label>
         <label><span>Password</span><span className="login-password">
           <input name="password" type={showLoginPassword ? 'text' : 'password'} onChange={() => setInlineLoginError('')} />
@@ -484,13 +492,6 @@ export default function App() {
 
   if (screen === 'Production') {
     const totalQty = materialLines.reduce((sum, row) => sum.plus(safeDecimal(row.qty)), new Decimal(0));
-    const allRatesKnown = materialLines.length > 0 && materialLines.every(row => row.rate != null);
-    const totalCost = allRatesKnown
-      ? materialLines.reduce((sum, row) => sum.plus(safeDecimal(row.amount)), new Decimal(0))
-      : null;
-    const qtyInKg = safeDecimal(productionForm.quantity)
-      .times(productionForm.unit === 'GALLON' ? 100 : 1);
-    const costPerKg = totalCost && qtyInKg.gt(0) ? totalCost.div(qtyInKg) : null;
     const printQuantity = Number(productionForm.quantity || 0).toFixed(3).replace(/\.?0+$/, '');
     return <main className="child-screen production-screen">
       <TitleStrip title={`${company} - [Production]`} onClose={() => setScreen('Menu')} />
@@ -507,38 +508,66 @@ export default function App() {
       <div className="production-layout">
         <section className="production-fields">
           <BlockCaption teal>Production</BlockCaption>
-          <div className="production-form">
+          <div className="production-form" ref={productionFormRef}>
             <label>Production ID
               <input className="readonly" readOnly value={productionForm.prod_no} />
             </label>
             <label>Production Date
-              <input value={productionForm.prod_date} onChange={event =>
+              <input data-nav-skip value={productionForm.prod_date} onChange={event =>
                 updateProductionField('prod_date', event.target.value)} />
             </label>
             <label>Item
               <button type="button" className="lookup-field-button"
                 ref={productionItemLookupRef}
-                onClick={() => openProductionLookup('product')}>
+                data-nav-field title="Enter = choose from list"
+                onClick={() => openProductionLookup('product')}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' || event.key === 'F4' ||
+                      (event.altKey && event.key === 'ArrowDown') ||
+                      (event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey)) {
+                    event.preventDefault();
+                    openProductionLookup('product', event.key.length === 1 ? event.key : '');
+                  }
+                }}>
                 <span>{productionForm.product_name || 'Select product'}</span><span>...</span>
-              </button>
+              </button><small className="lookup-hint">Enter = choose from list</small>
             </label>
             <label>Colour/Shade
               <button type="button" className="lookup-field-button"
                 ref={productionShadeLookupRef}
                 onClick={() => openProductionLookup('shade')}
+                data-nav-field title="Enter = choose from list"
+                onKeyDown={event => {
+                  if (event.key === 'Enter' || event.key === 'F4' ||
+                      (event.altKey && event.key === 'ArrowDown') ||
+                      (event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey)) {
+                    event.preventDefault();
+                    openProductionLookup('shade', event.key.length === 1 ? event.key : '');
+                  }
+                }}
                 disabled={!productionForm.product_id || productionShadeOptions.length === 0}>
                 <span>{productionForm.shade || 'Select colour/shade'}</span><span>...</span>
-              </button>
+              </button><small className="lookup-hint">Enter = choose from list</small>
             </label>
             <label>Quantity
               <span className="quantity-unit">
-                <input ref={productionQuantityRef} type="number" value={productionForm.quantity}
+                <DecimalInput ref={productionQuantityRef} maxDecimals={3} value={productionForm.quantity}
                   onChange={event => updateProductionField('quantity', event.target.value)} />
                 <span className="unit-segment" role="group" aria-label="Production unit">
                   {['KG', 'GALLON'].map(unit => <button key={unit} type="button"
+                    data-nav-field={unit === 'KG' ? '' : undefined}
+                    aria-label={unit}
                     aria-pressed={productionForm.unit === unit}
                     className={productionForm.unit === unit ? 'active' : ''}
-                    onClick={() => updateProductionField('unit', unit)}>{unit}</button>)}
+                    onClick={() => updateProductionField('unit', unit)}
+                    onKeyDown={event => {
+                      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                        event.preventDefault();
+                        const nextUnit = event.key === 'ArrowRight' ? 'GALLON' : 'KG';
+                        updateProductionField('unit', nextUnit);
+                        event.currentTarget.parentElement?.querySelector(`[aria-label="${nextUnit}"]`)?.focus();
+                      }
+                    }}>{unit}</button>)}
                 </span>
               </span>
             </label>
@@ -550,23 +579,17 @@ export default function App() {
           <BlockCaption teal>Material</BlockCaption>
           <table className="legacy-grid production-grid">
             <thead><tr><th style={{ width: 56 }}>Sr</th><th>Item Name</th>
-              <th style={{ width: 120 }}>Qty Used</th><th style={{ width: 110 }}>Rate</th>
-              <th style={{ width: 130 }}>Amount</th></tr></thead>
+              <th style={{ width: 140 }}>Qty Used</th></tr></thead>
             <tbody>
               {materialLines.map((row, index) => <tr key={`${row.item_name}-${index}`}>
                 <td className="row-selector">{row.sr}</td>
                 <td>{row.item_name}</td>
                 <td className="qty-cell">{Number(row.qty).toFixed(3)}</td>
-                <td className="qty-cell">{row.rate == null ? '—' : money(row.rate)}</td>
-                <td className="qty-cell">{row.amount == null ? '—' : money(row.amount)}</td>
               </tr>)}
             </tbody>
+            <tfoot><tr><td className="row-selector"></td><td><strong>Total</strong></td>
+              <td className="qty-cell"><strong>{totalQty.toFixed(3)}</strong></td></tr></tfoot>
           </table>
-          <div className="production-cost-footer">
-            <span>Total Qty <strong>{totalQty.toFixed(3)}</strong></span>
-            <span>Total Cost <strong>{totalCost == null ? '—' : money(totalCost)}</strong></span>
-            <span>Cost per KG <strong>{costPerKg == null ? '—' : money(costPerKg)}</strong></span>
-          </div>
         </section>
       </div>
       {productionLookup && <FindPopup
@@ -576,8 +599,8 @@ export default function App() {
             ? { id: row.id, name: row.name }
             : { id: row.id, name: row.type }
         )}
-        value="%"
-        onValue={() => {}}
+        value={productionLookupSearch || '%'}
+        onValue={setProductionLookupSearch}
         onFind={() => {}}
         onOk={id => {
           const row = productionLookupRows.find(candidate => String(candidate.id) === String(id));
@@ -598,12 +621,18 @@ export default function App() {
         onCancel={confirmation.cancel || (() => setConfirmation(null))}
       />}
       <MessageBox message={message} type={messageType} close={() => setMessage('')} />
-      {printPreview && <div className="modal-shade print-modal">
+      {printPreview && <div className="modal-shade print-modal" onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.preventDefault(); event.stopPropagation(); setPrintPreview(false);
+        } else if (event.key === 'Enter' && event.target.tagName !== 'BUTTON') {
+          event.preventDefault(); window.print();
+        }
+      }}>
         <div className="print-preview-shell">
           <div className="print-toolbar">
             <strong>Print Preview</strong>
             <div>
-              <button type="button" onClick={() => window.print()}>Print</button>
+              <button type="button" autoFocus onClick={() => window.print()}>Print</button>
               <button type="button" onClick={() => setPrintPreview(false)}>Close</button>
             </div>
           </div>

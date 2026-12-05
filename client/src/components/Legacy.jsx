@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import useArrowNav from './useArrowNav.js';
 
 const iconPaths = {
   New: <><path d="M12 5v14M5 12h14" /></>,
@@ -28,34 +29,7 @@ const actionNames = {
 const shortcuts = { New: 'Ctrl+N', Save: 'Ctrl+S', Delete: 'Del' };
 
 function useDialogKeys(rootRef, onEscape, active = true) {
-  const callbacks = useRef({ onEscape });
-  callbacks.current = { onEscape };
-  useEffect(() => {
-    if (!active) return undefined;
-    const root = rootRef.current;
-    if (!root) return undefined;
-    const focusable = () => [...root.querySelectorAll(
-      'button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]'
-    )];
-    const first = focusable()[0];
-    first?.focus();
-    const handleKey = event => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        callbacks.current.onEscape?.();
-      } else if (event.key === 'Tab') {
-        const nodes = focusable();
-        const current = nodes.indexOf(document.activeElement);
-        const next = event.shiftKey ? (current <= 0 ? nodes.length - 1 : current - 1)
-          : (current === nodes.length - 1 ? 0 : current + 1);
-        event.preventDefault();
-        nodes[next]?.focus();
-      }
-    };
-    root.addEventListener('keydown', handleKey);
-    return () => root.removeEventListener('keydown', handleKey);
-  }, [rootRef, active]);
+  useArrowNav(rootRef, { onEscape, active, autoFocus: active });
 }
 
 export function TitleStrip({ title, onClose, dirty = false }) {
@@ -112,6 +86,12 @@ export function FindPopup({
     String(row.code || '').toLowerCase().includes(query));
   const complete = () => onOk?.(selected);
   useDialogKeys(rootRef, onCancel);
+  useEffect(() => {
+    if (!selected && filtered.length) setSelected(String(filtered[0].id));
+    else if (selected && !filtered.some(row => String(row.id) === selected)) {
+      setSelected(filtered.length ? String(filtered[0].id) : '');
+    }
+  }, [filtered, selected]);
 
   return <div className="modal-shade" onMouseDown={event => {
     if (event.target === event.currentTarget) onCancel?.();
@@ -139,6 +119,15 @@ export function FindPopup({
         setSelected(event.target.value);
         onFind?.(event.target.value);
       }} onDoubleClick={complete} onKeyDown={event => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          const index = filtered.findIndex(row => String(row.id) === selected);
+          const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + filtered.length) % filtered.length;
+          if (filtered.length) {
+            event.preventDefault();
+            setSelected(String(filtered[next].id));
+            onFind?.(String(filtered[next].id));
+          }
+        }
         if (event.key === 'Enter') { event.preventDefault(); complete(); }
       }}>
         {filtered.map(row => <option key={row.id} value={row.id}>
@@ -206,16 +195,16 @@ export function PasswordDialog({
       <div className="popup-title">{title}</div>
       {changeMode
         ? <div className="password-fields">
-            <label>Old Password<input autoFocus type={visible ? 'text' : 'password'} value={oldPassword} onChange={e => setOldPassword(e.target.value)} onKeyDown={event => { if (event.key === 'Enter') submitPassword(); }} /></label>
-            <label>New Password<input type={visible ? 'text' : 'password'} value={newPassword} onChange={e => setNewPassword(e.target.value)} onKeyDown={event => { if (event.key === 'Enter') submitPassword(); }} /></label>
-            <label>Confirm Password<input type={visible ? 'text' : 'password'} value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} onKeyDown={event => { if (event.key === 'Enter') submitPassword(); }} /></label>
+            <label>Old Password<input data-autofocus type={visible ? 'text' : 'password'} value={oldPassword} onChange={e => setOldPassword(e.target.value)} /></label>
+            <label>New Password<input type={visible ? 'text' : 'password'} value={newPassword} onChange={e => setNewPassword(e.target.value)} /></label>
+            <label>Confirm Password<input type={visible ? 'text' : 'password'} value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} /></label>
             <button type="button" className="password-visibility" onClick={() => setVisible(value => !value)}>{visible ? 'Hide' : 'Show'} password</button>
           </div>
         : <label className="password-entry">Enter Password
             <span className="password-input-row">
-              <input autoFocus type={visible ? 'text' : 'password'} value={password}
+              <input data-autofocus type={visible ? 'text' : 'password'} value={password}
                 onChange={event => setPassword(event.target.value)}
-                onKeyDown={event => { if (event.key === 'Enter') onOk(password); }} />
+              />
               <button type="button" className="password-visibility" onClick={() => setVisible(value => !value)}
                 aria-label={visible ? 'Hide password' : 'Show password'}>{visible ? 'Hide' : 'Show'}</button>
             </span>

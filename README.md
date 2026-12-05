@@ -12,7 +12,7 @@
 Open the Vite URL shown during development. Default login: `admin` / `gsn123`.
 Items All uses the admin password as its unlock password.
 Items and Items All use read-only lists with modal forms; product formulas are edited in a costing window.
-Production shows material rates and costs on screen. Print preview and printed sheets intentionally contain no prices.
+Production shows material quantities only. Print preview and printed sheets intentionally contain no prices.
 
 ## Database and factory rule
 
@@ -25,7 +25,11 @@ Edit `client/src/menuConfig.js` to add or change menu entries.
 
 ## Desktop app (Electron)
 
-Run `npm run electron:dev` to build the client and launch the desktop app. Run `npm run dist` to create the Windows x64 NSIS installer at `dist\GSN-Paint-Setup-1.0.0.exe`. The installer is unsigned, so Windows SmartScreen may require **More info → Run anyway**.
+Run `npm run electron:dev` to build the client and launch the desktop app. Run `npm run dist` to create the Windows x64 NSIS installer at `dist\GSN-Paint-Setup-1.0.1.exe`. The installer is unsigned, so Windows SmartScreen may require **More info → Run anyway**.
+
+Installer version: **1.0.1**.
+Install over the old version; existing user data stays in place.
+Keyboard shortcuts: Enter, ↑/↓, Ctrl+S, Ctrl+N, Ctrl+P, F4, and Esc.
 
 The database and automatic backups are stored under `%APPDATA%\GSN Paint\data` (`gsn.sqlite` and `backups`). Back up the application by copying that folder. The default login is `admin` / `gsn123`.
 

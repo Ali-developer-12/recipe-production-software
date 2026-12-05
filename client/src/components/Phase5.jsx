@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Decimal from 'decimal.js';
 import { api } from '../api.js';
 import { TitleStrip } from './Legacy.jsx';
+import DecimalInput, { normalizeDecimalInput } from './DecimalInput.jsx';
+import useArrowNav from './useArrowNav.js';
 
 const moneyFormat = new Intl.NumberFormat('en-US', {
   minimumFractionDigits: 2,
@@ -28,36 +30,11 @@ function ActionIcon({ type }) {
   </svg>;
 }
 
-function Modal({ title, onClose, children, className = '', width }) {
+function Modal({ title, onClose, children, className = '', width, onKeyDown }) {
   const rootRef = useRef(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return undefined;
-    const preferred = root.querySelector('[data-autofocus]');
-    (preferred || root.querySelector('input:not(:disabled),button:not(:disabled)'))?.focus();
-    const handleKey = event => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        closeRef.current?.();
-      } else if (event.key === 'Tab') {
-        event.stopPropagation();
-        const nodes = [...root.querySelectorAll(
-          'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]'
-        )];
-        const current = nodes.indexOf(document.activeElement);
-        const next = event.shiftKey
-          ? (current <= 0 ? nodes.length - 1 : current - 1)
-          : (current === nodes.length - 1 ? 0 : current + 1);
-        event.preventDefault();
-        nodes[next]?.focus();
-      }
-    };
-    root.addEventListener('keydown', handleKey);
-    return () => root.removeEventListener('keydown', handleKey);
-  }, []);
+  useArrowNav(rootRef, { onEscape: () => closeRef.current?.(), autoFocus: true });
 
   return <div className="modal-shade phase5-modal-shade">
     <section
@@ -67,6 +44,7 @@ function Modal({ title, onClose, children, className = '', width }) {
       aria-modal="true"
       aria-label={title}
       ref={rootRef}
+      onKeyDown={onKeyDown}
     >
       <header className="phase5-modal-title">
         <strong>{title}</strong>
@@ -90,12 +68,12 @@ function ConfirmDialog({ title = 'Confirm', message, error = '', onYes, onNo, on
   </Modal>;
 }
 
-function SearchBox({ value, onChange, placeholder, inputRef, label }) {
+function SearchBox({ value, onChange, placeholder, inputRef, label, onKeyDown }) {
   return <label className="phase5-search">
     <span className="visually-hidden">{label || placeholder}</span>
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></svg>
-    <input ref={inputRef} value={value} placeholder={placeholder}
-      onChange={event => onChange(event.target.value)} />
+    <input ref={inputRef} data-autofocus value={value} placeholder={placeholder}
+      onChange={event => onChange(event.target.value)} onKeyDown={onKeyDown} />
   </label>;
 }
 
@@ -194,7 +172,8 @@ export function ItemsPage({ company, onClose }) {
 
   useEffect(() => {
     const handler = event => {
-      if (event.ctrlKey && event.key.toLowerCase() === 'n') {
+      if (document.activeElement?.closest('.modal-shade')) return;
+      if ((event.ctrlKey && event.key.toLowerCase() === 'n') || event.key === 'Insert') {
         event.preventDefault();
         openForm();
       } else if ((event.ctrlKey && event.key.toLowerCase() === 'f') ||
@@ -221,7 +200,13 @@ export function ItemsPage({ company, onClose }) {
             className={flashId === item.id ? 'phase5-flash-row' : ''}
             tabIndex={0} onDoubleClick={() => openForm(item)}
             onKeyDown={event => {
-              if (event.key === 'Enter') { event.preventDefault(); openForm(item); }
+              if (event.target === event.currentTarget && event.key === 'Enter') {
+                event.preventDefault(); openForm(item);
+              }
+              if (event.target === event.currentTarget && event.key === 'Delete') {
+                event.preventDefault();
+                setConfirmation({ item, message: `Delete item ${item.name}?`, error: '' });
+              }
               rowKeyDown(event, index, filtered.length, next => rowRefs.current[filtered[next]?.id]?.focus());
             }}>
             <td>{index + 1}</td><td>{item.name}</td><td>{item.code}</td>
@@ -247,8 +232,9 @@ export function ItemsPage({ company, onClose }) {
         }} /></label>
         <label>Code<input value={form.code} onChange={event => {
           setForm({ ...form, code: event.target.value }); setFormError('');
-        }} /></label>
-        <label>Price<input type="number" step="0.001" value={form.price} onChange={event => {
+        }} />
+        </label>
+        <label>Price<DecimalInput maxDecimals={3} value={form.price} onChange={event => {
           setForm({ ...form, price: event.target.value }); setFormError('');
         }} /></label>
         {formError && <div className="inline-error" role="alert">{formError}</div>}
@@ -270,6 +256,7 @@ function ProductForm({ initial, onSave, onClose }) {
   const [name, setName] = useState(initial?.name || '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const nameRef = useRef(null);
 
   async function submit(event, addAnother = false) {
     event.preventDefault();
@@ -277,7 +264,10 @@ function ProductForm({ initial, onSave, onClose }) {
     setError('');
     try {
       await onSave(name, addAnother);
-      if (addAnother && !initial?.id) setName('');
+      if (addAnother && !initial?.id) {
+        setName('');
+        requestAnimationFrame(() => nameRef.current?.focus());
+      }
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -288,7 +278,7 @@ function ProductForm({ initial, onSave, onClose }) {
   return <Modal title={initial?.id ? 'Edit Product' : 'Add Product'} onClose={onClose}
     className="phase5-product-form" width="400px">
     <form className="phase5-form" onSubmit={event => submit(event)}>
-      <label>Product name<input data-autofocus value={name} onChange={event => {
+      <label>Product name<input ref={nameRef} data-autofocus value={name} onChange={event => {
         setName(event.target.value); setError('');
       }} /></label>
       {error && <div className="inline-error" role="alert">{error}</div>}
@@ -305,6 +295,7 @@ function ParticularForm({ initial, onSave, onClose }) {
   const [type, setType] = useState(initial?.type || '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const typeRef = useRef(null);
 
   async function submit(event, addAnother = false) {
     event.preventDefault();
@@ -312,7 +303,10 @@ function ParticularForm({ initial, onSave, onClose }) {
     setError('');
     try {
       await onSave(type, addAnother);
-      if (addAnother && !initial?.id) setType('');
+      if (addAnother && !initial?.id) {
+        setType('');
+        requestAnimationFrame(() => typeRef.current?.focus());
+      }
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -323,7 +317,7 @@ function ParticularForm({ initial, onSave, onClose }) {
   return <Modal title={initial?.id ? 'Edit Particular' : 'Add Particular'} onClose={onClose}
     className="phase5-particular-form" width="400px">
     <form className="phase5-form" onSubmit={event => submit(event)}>
-      <label>Type<input data-autofocus value={type} onChange={event => {
+      <label>Type<input ref={typeRef} data-autofocus value={type} onChange={event => {
         setType(event.target.value); setError('');
       }} /></label>
       {error && <div className="inline-error" role="alert">{error}</div>}
@@ -340,6 +334,7 @@ function ItemPicker({ items, selected, onSelect, inputRef }) {
   const [query, setQuery] = useState(selected ? `${selected.name} — ${selected.code || ''} — ${money(selected.price)}` : '');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const optionsRef = useRef(null);
   const matches = useMemo(() => {
     const needle = query.toLowerCase().trim();
     return items.filter(item => !needle ||
@@ -349,6 +344,10 @@ function ItemPicker({ items, selected, onSelect, inputRef }) {
   useEffect(() => {
     setQuery(selected ? `${selected.name} — ${selected.code || ''} — ${money(selected.price)}` : '');
   }, [selected]);
+
+  useEffect(() => {
+    optionsRef.current?.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
+  }, [active, open]);
 
   function choose(item) {
     if (!item) return;
@@ -367,18 +366,43 @@ function ItemPicker({ items, selected, onSelect, inputRef }) {
         setQuery(event.target.value); onSelect(null); setOpen(true); setActive(0);
       }}
       onKeyDown={event => {
-        if (event.key === 'ArrowDown' && matches.length) {
-          event.preventDefault(); setOpen(true); setActive(index => Math.min(matches.length - 1, index + 1));
-        } else if (event.key === 'ArrowUp' && matches.length) {
-          event.preventDefault(); setOpen(true); setActive(index => Math.max(0, index - 1));
-        } else if (event.key === 'Enter' && open && matches.length) {
-          event.preventDefault(); choose(matches[active]);
-        } else if (event.key === 'Escape') setOpen(false);
+        const openOptions = event.key === 'F4' ||
+          (event.altKey && event.key === 'ArrowDown');
+        if (openOptions) {
+          event.preventDefault(); setOpen(true); setActive(0);
+        } else if (event.key === 'ArrowDown' && matches.length) {
+          event.preventDefault();
+          setOpen(true);
+          setActive(index => open ? (index + 1) % matches.length : 0);
+        } else if (event.key === 'ArrowUp' && matches.length && open) {
+          event.preventDefault(); setActive(index => (index - 1 + matches.length) % matches.length);
+        } else if (event.key === 'Enter' && matches.length) {
+          event.preventDefault();
+          if (!open) { setOpen(true); setActive(0); }
+          else choose(matches[active]);
+        } else if (event.key === 'Escape' && open) {
+          event.preventDefault(); setOpen(false);
+        } else if (event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey) {
+          setOpen(true);
+        }
       }} /></label>
-    {open && <div className="phase5-picker-options" id="phase5-item-options" role="listbox">
+      <small className="lookup-hint">Enter = choose from list</small>
+    {open && <div className="phase5-picker-options" id="phase5-item-options" role="listbox" ref={optionsRef}>
       {matches.slice(0, 100).map((item, index) => <button type="button" role="option"
         aria-selected={selected?.id === item.id} key={item.id}
         className={index === active ? 'active' : ''}
+        onKeyDown={event => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
+            setActive(next);
+            optionsRef.current?.querySelectorAll('button')[next]?.focus();
+          } else if (event.key === 'Enter') {
+            event.preventDefault(); choose(item);
+          } else if (event.key === 'Escape') {
+            event.preventDefault(); setOpen(false); inputRef.current?.focus();
+          }
+        }}
         onMouseDown={event => event.preventDefault()}
         onClick={() => choose(item)}>
         {item.name} — {item.code} — {money(item.price)}
@@ -398,9 +422,11 @@ function FormulaDialog({ title, particularId, items, initialRows, getCopyOptions
   const [copyOpen, setCopyOpen] = useState(false);
   const [copyOptions, setCopyOptions] = useState([]);
   const [copyQuery, setCopyQuery] = useState('');
+  const [copyActive, setCopyActive] = useState(0);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmCopy, setConfirmCopy] = useState(null);
   const itemRef = useRef(null);
+  const copySearchRef = useRef(null);
   const originalRef = useRef(JSON.stringify(initialRows.map(row => ({
     item_id: row.item_id, value_per_kg: String(row.value_per_kg)
   }))));
@@ -422,9 +448,9 @@ function FormulaDialog({ title, particularId, items, initialRows, getCopyOptions
   function addOrUpdate(event) {
     event.preventDefault();
     setError('');
-    const value = String(quantity).trim();
+    const value = normalizeDecimalInput(String(quantity).trim());
     if (!pickedItem) { setError('Select an item'); itemRef.current?.focus(); return; }
-    if (!/^\d+(?:\.\d{1,6})?$/.test(value) || !decimal(value).gt(0)) {
+    if (!/^(?:\d+(?:\.\d{0,6})?|\.\d{1,6})$/.test(value) || !decimal(value).gt(0)) {
       setError('Quantity must be greater than 0 and have at most 6 decimals'); return;
     }
     if (lines.some((row, index) => index !== editIndex && Number(row.item_id) === Number(pickedItem.id))) {
@@ -459,6 +485,7 @@ function FormulaDialog({ title, particularId, items, initialRows, getCopyOptions
     try {
       setCopyOptions(await getCopyOptions());
       setCopyQuery('');
+      setCopyActive(0);
       setCopyOpen(true);
     } catch (failure) {
       setError(failure.message);
@@ -502,15 +529,29 @@ function FormulaDialog({ title, particularId, items, initialRows, getCopyOptions
   }
 
   return <Modal title={`FORMULA — ${title}`} onClose={requestClose}
-    className="phase5-formula-modal" width="min(1100px, 94vw)">
+    className="phase5-formula-modal" width="min(1100px, 94vw)"
+    onKeyDown={event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' &&
+          event.target.closest('[role="dialog"]') === event.currentTarget) {
+        event.preventDefault();
+        saveFormula(event);
+      }
+    }}>
     <div className="formula-modal-subtitle">Quantities are for 1 KG of finished product</div>
     <form className="phase5-formula-add" onSubmit={addOrUpdate}>
       <ItemPicker items={items} selected={pickedItem} onSelect={setPickedItem} inputRef={itemRef} />
-      <label>Qty<input className="formula-qty-input" type="number" min="0" step="0.000001"
+      <label>Qty<DecimalInput className="formula-qty-input" maxDecimals={6}
         placeholder="0.000000" value={quantity} onChange={event => setQuantity(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter') addOrUpdate(event); }} /></label>
       <div className="formula-entry-actions">
-        <button type="submit" className="primary">{editIndex < 0 ? '＋ Add' : 'Update'}</button>
+        <button type="submit" className="primary"
+          onKeyDown={event => {
+            if (event.key === 'ArrowDown') {
+              const firstRow = event.currentTarget.closest('.phase5-formula-modal')
+                ?.querySelector('.formula-table tbody tr[tabindex="0"]');
+              if (firstRow) { event.preventDefault(); firstRow.focus(); }
+            }
+          }}>{editIndex < 0 ? '＋ Add' : 'Update'}</button>
         {editIndex >= 0 && <button type="button" onClick={() => {
           setEditIndex(-1); setPickedItem(null); setQuantity(''); setError('');
         }}>Cancel edit</button>}
@@ -523,7 +564,20 @@ function FormulaDialog({ title, particularId, items, initialRows, getCopyOptions
         <thead><tr><th>#</th><th>Item Name</th><th>Code</th><th className="numeric">Qty (per KG)</th>
           <th className="numeric">Rate</th><th className="numeric">Cost</th><th>Actions</th></tr></thead>
         <tbody>
-          {lines.map((row, index) => <tr key={`${row.item_id}-${index}`}>
+          {lines.map((row, index) => <tr key={`${row.item_id}-${index}`} tabIndex={0}
+            onKeyDown={event => {
+              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+                event.currentTarget.parentElement?.querySelectorAll('tr[tabindex="0"]')[next]?.focus();
+              } else if (event.target === event.currentTarget &&
+                  (event.key === 'Enter' || event.key === 'F2')) {
+                event.preventDefault(); editRow(index);
+              } else if (event.target === event.currentTarget && event.key === 'Delete') {
+                event.preventDefault();
+                setLines(current => current.filter((_line, lineIndex) => lineIndex !== index));
+              }
+            }}>
             <td>{index + 1}</td><td>{row.item_name}</td><td>{row.item_code}</td>
             <td className="numeric">{decimal(row.value_per_kg).toFixed(6)}</td>
             <td className="numeric">{money(row.rate)}</td>
@@ -551,9 +605,33 @@ function FormulaDialog({ title, particularId, items, initialRows, getCopyOptions
     </footer>
     {copyOpen && <Modal title="Copy Formula From…" onClose={() => setCopyOpen(false)} className="phase5-copy-modal" width="520px">
       <div className="phase5-copy-content">
-        <SearchBox value={copyQuery} onChange={setCopyQuery} placeholder="Search product or particular…" />
+        <SearchBox value={copyQuery} onChange={value => { setCopyQuery(value); setCopyActive(0); }}
+          inputRef={copySearchRef} placeholder="Search product or particular…"
+          onKeyDown={event => {
+            if (event.key === 'ArrowDown' && copyFiltered.length) {
+              event.preventDefault();
+              document.querySelector('.phase5-copy-list button')?.focus();
+            } else if (event.key === 'Enter' && copyFiltered.length) {
+              event.preventDefault(); chooseCopy(copyFiltered[copyActive]);
+            }
+          }} />
         <div className="phase5-copy-list" role="listbox">
-          {copyFiltered.map(option => <button type="button" key={option.id} onClick={() => chooseCopy(option)}>
+          {copyFiltered.map((option, index) => <button type="button" key={option.id}
+            className={index === copyActive ? 'active' : ''}
+            onFocus={() => setCopyActive(index)}
+            onKeyDown={event => {
+              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + copyFiltered.length) % copyFiltered.length;
+                setCopyActive(next);
+                event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
+              } else if (event.key === 'Enter') {
+                event.preventDefault(); chooseCopy(option);
+              } else if (event.key === 'Escape') {
+                event.preventDefault(); setCopyOpen(false); copySearchRef.current?.focus();
+              }
+            }}
+            onClick={() => chooseCopy(option)}>
             {option.name}
           </button>)}
           {!copyFiltered.length && <p className="phase5-empty">No formulas found.</p>}
@@ -588,6 +666,7 @@ export function ItemsAllPage({ company, onClose }) {
   const productRowRefs = useRef({});
   const particularRowRefs = useRef({});
   const addParticularRef = useRef(null);
+  const directFormulaRef = useRef(null);
   const toastTimer = useRef(null);
 
   const product = products.find(row => Number(row.id) === Number(selectedId));
@@ -645,7 +724,20 @@ export function ItemsAllPage({ company, onClose }) {
   function selectProduct(row) {
     if (!row) return;
     setSelectedId(row.id);
-    loadProductDetails(row.id).catch(error => showToast(error.message));
+    return loadProductDetails(row.id);
+  }
+
+  async function focusProductDetails(row) {
+    try {
+      const rows = await selectProduct(row);
+      requestAnimationFrame(() => {
+        const selected = rows.find(item => Number(item.id) === Number(selectedParticularId)) || rows[0];
+        if (selected) particularRowRefs.current[selected.id]?.focus();
+        else directFormulaRef.current?.focus();
+      });
+    } catch (error) {
+      showToast(error.message);
+    }
   }
 
   async function saveProduct(name, addAnother) {
@@ -805,8 +897,14 @@ export function ItemsAllPage({ company, onClose }) {
 
   useEffect(() => {
     const handler = event => {
-      if (event.ctrlKey && event.key.toLowerCase() === 'n') {
-        event.preventDefault(); setProductForm({ id: null, name: '' });
+      if (document.activeElement?.closest('.modal-shade')) return;
+      if ((event.ctrlKey && event.key.toLowerCase() === 'n') || event.key === 'Insert') {
+        event.preventDefault();
+        if (document.activeElement?.closest('.particulars-card')) {
+          setParticularForm({ id: null, type: '' });
+        } else {
+          setProductForm({ id: null, name: '' });
+        }
       } else if ((event.ctrlKey && event.key.toLowerCase() === 'f') ||
         (event.key === '/' && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName))) {
         event.preventDefault(); searchRef.current?.focus();
@@ -833,9 +931,25 @@ export function ItemsAllPage({ company, onClose }) {
           {filteredProducts.map((row, index) => <div key={row.id} ref={node => { productRowRefs.current[row.id] = node; }}
             role="option" aria-selected={Number(selectedId) === Number(row.id)} tabIndex={0}
             className={`product-list-row ${Number(selectedId) === Number(row.id) ? 'selected' : ''}`}
+            onFocus={() => {
+              if (Number(selectedId) !== Number(row.id)) selectProduct(row).catch(error => showToast(error.message));
+            }}
             onClick={() => selectProduct(row)} onDoubleClick={() => setProductForm(row)}
             onKeyDown={event => {
-              if (event.key === 'Enter') { event.preventDefault(); selectProduct(row); }
+              if (event.target === event.currentTarget && event.key === 'Enter') {
+                event.preventDefault(); focusProductDetails(row);
+              }
+              if (event.target === event.currentTarget && event.key === 'F2') {
+                event.preventDefault(); setProductForm(row);
+              }
+              if (event.target === event.currentTarget && event.key === 'Delete') {
+                event.preventDefault();
+                setConfirmation({ type: 'product', row, message: `Delete product ${row.name} with all particulars and formulas?`, error: '' });
+              }
+              if (event.target === event.currentTarget && event.key === 'ArrowRight') {
+                event.preventDefault();
+                focusProductDetails(row);
+              }
               rowKeyDown(event, index, filteredProducts.length, next => productRowRefs.current[filteredProducts[next]?.id]?.focus());
             }}>
             <div className="product-row-copy">
@@ -870,9 +984,23 @@ export function ItemsAllPage({ company, onClose }) {
               ref={node => { particularRowRefs.current[row.id] = node; }}
               tabIndex={0}
               className={`${Number(selectedParticularId) === Number(row.id) ? 'selected' : ''} ${Number(flashParticularId) === Number(row.id) ? 'phase5-flash-row' : ''}`}
+              onFocus={() => setSelectedParticularId(row.id)}
               onClick={() => setSelectedParticularId(row.id)}
               onKeyDown={event => {
-                if (event.key === 'Enter') setSelectedParticularId(row.id);
+                if (event.target === event.currentTarget && event.key === 'Enter') {
+                  event.preventDefault(); setSelectedParticularId(row.id); openFormula(row);
+                }
+                if (event.target === event.currentTarget && event.key === 'F2') {
+                  event.preventDefault(); setParticularForm({ ...row });
+                }
+                if (event.target === event.currentTarget && event.key === 'Delete') {
+                  event.preventDefault();
+                  setConfirmation({ type: 'particular', row, message: `Delete particular ${row.type}?`, error: '' });
+                }
+                if (event.target === event.currentTarget && event.key === 'ArrowLeft') {
+                  event.preventDefault();
+                  productRowRefs.current[product?.id]?.focus();
+                }
                 rowKeyDown(event, index, particulars.length, next =>
                   particularRowRefs.current[particulars[next]?.id]?.focus());
               }}>
@@ -892,7 +1020,10 @@ export function ItemsAllPage({ company, onClose }) {
             </tr>)}</tbody>
           </table>
         </div>}
-        {product && particulars.length === 0 && <div className="direct-formula-card">
+        {product && particulars.length === 0 && <div className="direct-formula-card" tabIndex={0} ref={directFormulaRef}
+          onKeyDown={event => {
+            if (event.key === 'Enter') { event.preventDefault(); openFormula(null, true); }
+          }}>
           <h2>This product has its own formula <span>(no particulars)</span></h2>
           <div className="direct-formula-summary">
             <span>Cost per KG: <strong>{directFormula.length ? money(directCost) : '—'}</strong></span>
