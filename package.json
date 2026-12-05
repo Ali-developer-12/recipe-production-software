@@ -1,28 +1,80 @@
 {
-  "name":"gsn-paint",
-  "version":"1.0.0",
-  "private":true,
-  "type":"module",
-  "scripts":{
-    "dev":"concurrently -k \"node server/index.js\" \"vite --host 127.0.0.1 --config client/vite.config.js client\"",
-    "build":"vite build --config client/vite.config.js client",
-    "start":"node scripts/start.js",
-    "test":"node --test server/test/*.test.js",
-    "e2e":"node scripts/e2e.js",
-    "seed":"node scripts/seed.js"
+  "name": "gsn-paint",
+  "version": "1.0.0",
+  "description": "GSN Paint recipe production software",
+  "author": "GSN Paint",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "concurrently -k \"node server/index.js\" \"vite --host 127.0.0.1 --config client/vite.config.js client\"",
+    "build": "vite build --config client/vite.config.js client",
+    "start": "node scripts/start.js",
+    "test": "node --test server/test/*.test.js",
+    "e2e": "node scripts/e2e.js",
+    "seed": "node scripts/seed.js",
+    "electron:dev": "npm run build && electron-rebuild --version 36.9.5 --force --which-module better-sqlite3 && electron .",
+    "postelectron:dev": "npm rebuild better-sqlite3",
+    "dist": "npm run build && electron-rebuild --version 36.9.5 --force --which-module better-sqlite3 && electron-builder --win --x64",
+    "postdist": "npm rebuild better-sqlite3"
   },
-  "dependencies":{
-    "@vitejs/plugin-react":"^4.3.4",
-    "bcryptjs":"^2.4.3",
-    "better-sqlite3":"^11.7.0",
-    "concurrently":"^9.1.2",
-    "decimal.js":"^10.4.3",
-    "dotenv":"^16.4.7",
-    "express":"^4.21.2",
-    "jsonwebtoken":"^9.0.2",
-    "react":"^18.3.1",
-    "react-dom":"^18.3.1",
-    "vite":"^5.4.14"
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^11.7.0",
+    "decimal.js": "^10.4.3",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2"
   },
-  "devDependencies":{"playwright":"^1.49.1"}
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "electron": "^36.9.5",
+    "electron-builder": "^26.18.0",
+    "playwright": "^1.49.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vite": "^5.4.14"
+  },
+  "build": {
+    "appId": "com.gsnpaint.app",
+    "productName": "GSN Paint",
+    "asar": false,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**",
+      "server/**",
+      "client/dist/**",
+      "package.json",
+      "!server/test/**",
+      "!**/*.map",
+      "!data/**",
+      "!screenshots/**",
+      "!docs/**",
+      "!.env*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "GSN Paint",
+      "deleteAppDataOnUninstall": false
+    },
+    "artifactName": "GSN-Paint-Setup-${version}.${ext}"
+  }
 }

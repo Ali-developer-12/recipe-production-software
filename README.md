@@ -23,9 +23,10 @@ The factory rule is: **1 gallon = 100 kg**.
 
 Edit `client/src/menuConfig.js` to add or change menu entries.
 
-## Electron notes
+## Desktop app (Electron)
 
-A future Electron main process can call `startServer({ port, dbPath, staticDir })` from `server/index.js`.
-The server then serves `client/dist` and the API at `/api`.
-`better-sqlite3` is a native module, so Electron builds require matching Node/Electron ABI handling with `electron-rebuild`.
-Store the database under Electron's `app.getPath('userData')` directory rather than the application installation folder.
+Run `npm run electron:dev` to build the client and launch the desktop app. Run `npm run dist` to create the Windows x64 NSIS installer at `dist\GSN-Paint-Setup-1.0.0.exe`. The installer is unsigned, so Windows SmartScreen may require **More info → Run anyway**.
+
+The database and automatic backups are stored under `%APPDATA%\GSN Paint\data` (`gsn.sqlite` and `backups`). Back up the application by copying that folder. The default login is `admin` / `gsn123`.
+
+`better-sqlite3` is a native module. The `postdist` script rebuilds it for Node after electron-builder packages it for Electron, so `npm test` and `npm run dev` remain usable.
