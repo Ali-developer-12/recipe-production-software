@@ -7,6 +7,7 @@ import {
 } from './components/Legacy.jsx';
 import { ItemsAllPage, ItemsPage } from './components/Phase5.jsx';
 import CustomersPage from './components/Customers.jsx';
+import VoucherItemsPage from './components/VoucherItems.jsx';
 import VouchersPage from './components/Vouchers.jsx';
 import ReceiptsPage from './components/Receipts.jsx';
 import LedgerPage from './components/Ledger.jsx';
@@ -140,8 +141,10 @@ function PrintPreviewDialog({ productions, onClose }) {
 
 export default function App() {
   const [screen, setScreen] = useState('Login');
+  const [voucherLaunch, setVoucherLaunch] = useState(null);
   const [company, setCompany] = useState('GSN Paint');
-  const [flyout, setFlyout] = useState(false);
+  const [openFlyout, setOpenFlyout] = useState(null);
+  const [flyoutSides, setFlyoutSides] = useState({});
   const [message, setMessage] = useState('');
   const [messageType, setMessageType] = useState('info');
   const [confirmation, setConfirmation] = useState(null);
@@ -171,6 +174,7 @@ export default function App() {
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [menuFocus, setMenuFocus] = useState(0);
   const menuFlyoutTimer = useRef(null);
+  const menuOpenTimer = useRef(null);
   const productionQuantityRef = useRef(null);
   const productionFormRef = useRef(null);
   const productionScreenRef = useRef(null);
@@ -185,7 +189,7 @@ export default function App() {
     trapTab: false, active: screen === 'Production', onEscape: () => setScreen('Menu')
   });
   useArrowNav(menuScreenRef, {
-    trapTab: false, active: screen === 'Menu', onEscape: () => setFlyout(false)
+    trapTab: false, active: screen === 'Menu', onEscape: () => setOpenFlyout(null)
   });
   useArrowNav(loginRef, { trapTab: false, autoFocus: true, active: screen === 'Login' });
 
@@ -221,7 +225,7 @@ export default function App() {
         if (screen === 'Production') deleteProduction();
       }
       if (event.key === 'Escape') {
-        setFlyout(false);
+        setOpenFlyout(null);
         if (document.querySelector('.modal-shade')) return;
         if (screen === 'Items') {
           clearUnlock();
@@ -238,6 +242,17 @@ export default function App() {
           ['ArrowDown', 'ArrowUp'].includes(event.key)) return;
       if (screen === 'Menu' && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
         event.preventDefault();
+        const currentRoot = menuRefs.current.indexOf(document.activeElement);
+        if (event.key === 'ArrowDown' && currentRoot >= 0 && menu[currentRoot]?.children) {
+          const entry = menu[currentRoot];
+          setOpenFlyout(entry.label);
+          requestAnimationFrame(() => {
+            const first = entry.children[0];
+            const firstLabel = typeof first === 'string' ? first : first.label;
+            flyoutRefs.current[`${entry.label}/${firstLabel}`]?.focus();
+          });
+          return;
+        }
         const next = event.key === 'ArrowDown'
           ? Math.min(menu.length - 1, menuFocus + 1)
           : Math.max(0, menuFocus - 1);
@@ -250,9 +265,13 @@ export default function App() {
         event.preventDefault();
         const index = menuRefs.current.indexOf(document.activeElement);
         if (menu[index]?.children) {
-          setFlyout(true);
-          requestAnimationFrame(() =>
-            flyoutRefs.current[`Setup${menu[index].children[0]}`]?.focus());
+          const entry = menu[index];
+          setOpenFlyout(entry.label);
+          requestAnimationFrame(() => {
+            const first = entry.children[0];
+            const firstLabel = typeof first === 'string' ? first : first.label;
+            flyoutRefs.current[`${entry.label}/${firstLabel}`]?.focus();
+          });
         } else {
           document.activeElement.click();
         }
@@ -263,7 +282,9 @@ export default function App() {
   }, [screen, menuFocus, productionForm, materialLines]);
 
   function enterScreen(name) {
-    setFlyout(false);
+    setOpenFlyout(null);
+    clearTimeout(menuOpenTimer.current);
+    clearTimeout(menuFlyoutTimer.current);
     const target = name === 'Factory Items' ? 'Items' : name;
     if (target === 'Items All' || target === 'Items') {
       clearUnlock();
@@ -582,9 +603,122 @@ export default function App() {
   if (screen === 'Menu') {
     const counts = menu.length;
     const mid = (counts - 1) / 2;
-    return <main ref={menuScreenRef} className="menu-screen" onClick={() => setFlyout(false)}>
+    const childLabel = child => typeof child === 'string' ? child : child.label;
+    const childrenFor = child => typeof child === 'string' ? null : child.children;
+    const screenFor = child => typeof child === 'string' ? child : child.screen || child.label;
+    const setFlyoutPosition = (path, element, childCount) => {
+      const bounds = element.getBoundingClientRect();
+      const rightSpace = window.innerWidth - bounds.right - 8;
+      const leftSpace = bounds.left - 8;
+      const side = rightSpace >= 286 ? 'right' : leftSpace >= 286 ? 'left' : rightSpace >= leftSpace ? 'right' : 'left';
+      const maxWidth = Math.max(0, Math.floor(side === 'right' ? rightSpace : leftSpace));
+      const vertical = bounds.bottom + childCount * 48 > window.innerHeight - 8 ? 'bottom' : 'top';
+      setFlyoutSides(current => ({ ...current, [path]: `${side} ${vertical} ${maxWidth}` }));
+    };
+    const cancelMenuTimers = () => {
+      clearTimeout(menuOpenTimer.current);
+      clearTimeout(menuFlyoutTimer.current);
+    };
+    const closeFlyoutsSoon = () => {
+      clearTimeout(menuFlyoutTimer.current);
+      menuFlyoutTimer.current = setTimeout(() => setOpenFlyout(null), 250);
+    };
+    const openFromHover = (path, hasChildren) => {
+      cancelMenuTimers();
+      if (!hasChildren) {
+        closeFlyoutsSoon();
+      } else if (openFlyout && openFlyout.split('/')[0] !== path.split('/')[0]) {
+        setOpenFlyout(path);
+      } else if (openFlyout === path) {
+        return;
+      } else {
+        menuOpenTimer.current = setTimeout(() => setOpenFlyout(path), 80);
+      }
+    };
+    const renderFlyout = (children, parentPath) => {
+      const [side, vertical, maxWidth] = (flyoutSides[parentPath] || 'right top 286').split(' ');
+      return <div
+        className={`menu-flyout-shell ${side === 'left' ? 'menu-flyout-shell-left' : ''} ${vertical === 'bottom' ? 'menu-flyout-shell-bottom' : ''}`}>
+        <aside className="menu-flyout" role="menu"
+          style={{ maxWidth: `${maxWidth}px` }}
+          onMouseEnter={cancelMenuTimers}
+          onMouseLeave={closeFlyoutsSoon}>
+          {children.map((child, childIndex) => {
+            const label = childLabel(child);
+            const path = `${parentPath}/${label}`;
+            const nested = childrenFor(child);
+            const isOpen = openFlyout === path || openFlyout?.startsWith(`${path}/`);
+            return <div
+              className="menu-bar menu-flyout-item"
+              key={path}
+              ref={element => { flyoutRefs.current[path] = element; }}
+              onMouseEnter={event => {
+                if (nested) openFromHover(path, true);
+                else cancelMenuTimers();
+                if (nested) setFlyoutPosition(path, event.currentTarget, nested.length);
+              }}
+              onClick={event => {
+                event.stopPropagation();
+                if (nested) setOpenFlyout(current => current === path ? null : path);
+                else enterScreen(screenFor(child));
+              }}
+              onKeyDown={event => {
+                if (event.key === 'ArrowLeft' || event.key === 'Escape') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setOpenFlyout(null);
+                  const parent = parentPath.includes('/')
+                    ? parentPath
+                    : null;
+                  if (parent) flyoutRefs.current[parent]?.focus();
+                  else menuRefs.current[menu.findIndex(item => item.label === parentPath)]?.focus();
+                  return;
+                }
+                if (event.key === 'Enter' && !nested) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  enterScreen(screenFor(child));
+                  return;
+                }
+                if (event.key === 'Enter' && nested) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setOpenFlyout(path);
+                  const firstLabel = childLabel(nested[0]);
+                  requestAnimationFrame(() => flyoutRefs.current[`${path}/${firstLabel}`]?.focus());
+                  return;
+                }
+                if (event.key === 'ArrowRight' && nested) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setOpenFlyout(path);
+                  const firstLabel = childLabel(nested[0]);
+                  requestAnimationFrame(() => flyoutRefs.current[`${path}/${firstLabel}`]?.focus());
+                  return;
+                }
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const next = event.key === 'ArrowDown'
+                    ? Math.min(children.length - 1, childIndex + 1)
+                    : Math.max(0, childIndex - 1);
+                  flyoutRefs.current[`${parentPath}/${childLabel(children[next])}`]?.focus();
+                }
+              }}
+              role="menuitem"
+              aria-haspopup={nested ? 'menu' : undefined}
+              aria-expanded={nested ? isOpen : undefined}
+              tabIndex={0}>
+              <span>{label}</span>
+              {nested && isOpen && renderFlyout(nested, path)}
+            </div>;
+          })}
+        </aside>
+      </div>;
+    };
+    return <main ref={menuScreenRef} className="menu-screen" onClick={() => setOpenFlyout(null)}>
       <header className="menu-band"><span>{company}</span></header>
-      <section className="menu-stack">
+      <section className="menu-stack" onMouseLeave={closeFlyoutsSoon}>
         {menu.map((entry, index) => {
           const distance = mid === 0 ? 0 : (index - mid) / mid;
           const width = Math.round(267 + 53 * distance * distance);
@@ -596,77 +730,32 @@ export default function App() {
             ref={element => { menuRefs.current[index] = element; }}
             onFocus={() => {
               setMenuFocus(index);
-              if (!entry.children) setFlyout(false);
+              if (!entry.children) setOpenFlyout(null);
             }}
             onKeyDown={event => {
               if (entry.children && (event.key === 'ArrowRight' || event.key === 'Enter')) {
                 event.preventDefault();
-                setFlyout(true);
+                setOpenFlyout(entry.label);
+                const first = entry.children[0];
+                const firstLabel = typeof first === 'string' ? first : first.label;
                 requestAnimationFrame(() =>
-                  flyoutRefs.current[`${entry.label}${entry.children[0]}`]?.focus());
+                  flyoutRefs.current[`${entry.label}/${firstLabel}`]?.focus());
               }
             }}
             onMouseEnter={() => {
-              if (entry.children) setFlyout(true);
-              else {
-                if (menuFlyoutTimer.current) clearTimeout(menuFlyoutTimer.current);
-                setFlyout(false);
-              }
+              openFromHover(entry.label, Boolean(entry.children));
+              if (entry.children) setFlyoutPosition(entry.label, menuRefs.current[index], entry.children.length);
             }}
-            onMouseLeave={() => {
-              if (entry.children) {
-                menuFlyoutTimer.current = setTimeout(() => setFlyout(false), 150);
-              }
-            }}
+            onMouseLeave={closeFlyoutsSoon}
             onClick={event => {
               event.stopPropagation();
-              if (entry.children) setFlyout(current => !current);
+              if (entry.children) setOpenFlyout(current => current === entry.label ? null : entry.label);
               else if (entry.action === 'exit') setScreen('Login');
               else enterScreen(entry.screen);
             }}
           >
             <span>{entry.label}</span>
-            {entry.children && flyout && <aside className="menu-flyout"
-              role="menu"
-              onMouseEnter={() => menuFlyoutTimer.current && clearTimeout(menuFlyoutTimer.current)}
-              onMouseLeave={() => { menuFlyoutTimer.current = setTimeout(() => setFlyout(false), 150); }}>
-              {entry.children.map(child => {
-                const childWidth = 267 + 53 * 0.25;
-                return <div
-                  className="menu-bar"
-                  style={{ width: childWidth }}
-                  key={child}
-                  role="menuitem"
-                  tabIndex={0}
-                  ref={element => { flyoutRefs.current[entry.label + child] = element; }}
-                  onFocus={() => setFlyout(true)}
-                  onClick={event => { event.stopPropagation(); enterScreen(child); }}
-                  onKeyDown={event => {
-                    if (event.key === 'ArrowLeft' || event.key === 'Escape') {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setFlyout(false);
-                      menuRefs.current[menu.findIndex(item => item.label === entry.label)]?.focus();
-                      return;
-                    }
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      enterScreen(child);
-                    }
-                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      const childIndex = entry.children.indexOf(child);
-                      const next = event.key === 'ArrowDown'
-                        ? Math.min(entry.children.length - 1, childIndex + 1)
-                        : Math.max(0, childIndex - 1);
-                      flyoutRefs.current[entry.label + entry.children[next]]?.focus();
-                    }
-                  }}
-                >{child}</div>;
-              })}
-            </aside>}
+            {entry.children && openFlyout === entry.label && renderFlyout(entry.children, entry.label)}
           </div>;
         })}
       </section>
@@ -689,11 +778,23 @@ export default function App() {
   }
 
   if (screen === 'Customers') {
-    return <CustomersPage company={company} onClose={() => setScreen('Menu')} />;
+    return <CustomersPage company={company} onClose={() => setScreen('Menu')}
+      onOpenVoucher={(id, print) => {
+        setVoucherLaunch({ id, print });
+        setScreen('Issue Voucher');
+      }} />;
+  }
+
+  if (screen === 'Voucher Items') {
+    return <VoucherItemsPage company={company} onClose={() => setScreen('Menu')} />;
   }
 
   if (screen === 'Issue Voucher') {
-    return <VouchersPage company={company} onClose={() => setScreen('Menu')} />;
+    return <VouchersPage company={company} initialVoucherId={voucherLaunch?.id}
+      initialPrint={voucherLaunch?.print} onClose={() => {
+        setVoucherLaunch(null);
+        setScreen('Menu');
+      }} />;
   }
 
   if (screen === 'Customer Receipts') {

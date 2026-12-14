@@ -84,12 +84,13 @@ test('customer CRUD, unique names, search, and lookup work', async t => {
   assert.equal(response.status, 200);
   const search = await response.json();
   assert.equal(search.length, 1);
-  assert.equal(search[0].city, 'Islamabad');
+  assert.equal(search[0].name, 'AL-ASIM PAINT STORE D-12 – ISLAMABAD');
 
-  response = await fetch(base + '/api/customers/lookup?search=rawal', { headers });
+  response = await fetch(base + '/api/customers/lookup?search=abdullah', { headers });
   const lookup = await response.json();
   assert.equal(lookup.length, 1);
-  assert.deepEqual(Object.keys(lookup[0]).sort(), ['city', 'id', 'name']);
+  assert.deepEqual(Object.keys(lookup[0]).sort(),
+    ['contact_name', 'customer_no', 'id', 'name', 'phone']);
 
   response = await fetch(base + `/api/customers/${customer.id}`, {
     method: 'PUT', headers,
@@ -139,12 +140,12 @@ test('customers migration is idempotent and creates required indexes', t => {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const dbPath = path.join(dir, 'phase9-migration.sqlite');
   let db = openDb(dbPath);
-  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 6);
-  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM pragma_table_info('customers')").get().count, 6);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 7);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM pragma_table_info('customers')").get().count, 8);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type='index' AND tbl_name='customers'").get().count >= 1, true);
   db.close();
 
   db = openDb(dbPath);
-  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 6);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 7);
   db.close();
 });

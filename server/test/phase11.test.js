@@ -139,10 +139,10 @@ test('receipts migration is idempotent', t => {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const dbPath = path.join(dir, 'phase11.sqlite');
   let db = openDb(dbPath);
-  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 6);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 7);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE name='receipts'").get().count, 1);
   db.close();
   db = openDb(dbPath);
-  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 6);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 7);
   db.close();
 });

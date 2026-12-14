@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import Decimal from 'decimal.js';
 import { collapseSpaces, parseOpeningBalance, deleteCustomer } from '../services/customers.js';
 import { customerBalance } from '../lib/balance.js';
 
@@ -18,12 +19,15 @@ export default function customers(db) {
     const search = collapseSpaces(req.query.search);
     const pattern = `%${search}%`;
     const rows = db.prepare(`
-      SELECT id,name,city
+      SELECT id,customer_no,name,contact_name,phone
       FROM customers
-      WHERE name LIKE ? COLLATE NOCASE OR city LIKE ? COLLATE NOCASE
+      WHERE CAST(customer_no AS TEXT) LIKE ? COLLATE NOCASE
+         OR name LIKE ? COLLATE NOCASE
+         OR contact_name LIKE ? COLLATE NOCASE
+         OR phone LIKE ? COLLATE NOCASE
       ORDER BY name
       LIMIT 200
-    `).all(pattern, pattern);
+    `).all(pattern, pattern, pattern, pattern);
     res.json(rows);
   });
 
@@ -31,14 +35,42 @@ export default function customers(db) {
     const search = collapseSpaces(req.query.search);
     const pattern = `%${search}%`;
     const rows = db.prepare(`
-      SELECT id,name,city,phone,address,opening_balance
+      SELECT id,customer_no,name,contact_name,phone,opening_balance
       FROM customers
-      WHERE name LIKE ? COLLATE NOCASE
-         OR city LIKE ? COLLATE NOCASE
+      WHERE CAST(customer_no AS TEXT) LIKE ? COLLATE NOCASE
+         OR name LIKE ? COLLATE NOCASE
+         OR contact_name LIKE ? COLLATE NOCASE
          OR phone LIKE ? COLLATE NOCASE
-      ORDER BY name
-    `).all(pattern, pattern, pattern);
+      ORDER BY customer_no
+    `).all(pattern, pattern, pattern, pattern);
     res.json(rows);
+  });
+
+  router.get('/:id/vouchers', (req, res) => {
+    const id = Number(req.params.id);
+    const customer = db.prepare(`
+      SELECT id,customer_no,name,contact_name,phone,opening_balance
+      FROM customers WHERE id=?
+    `).get(id);
+    if (!customer) return res.status(404).json({ error: 'Customer not found' });
+    const vouchers = db.prepare(`
+      SELECT v.id,v.voucher_no,v.voucher_date,v.remarks
+      FROM vouchers AS v
+      WHERE v.customer_id=?
+      ORDER BY v.voucher_date DESC,v.id DESC
+    `).all(id);
+    const qtyByVoucher = db.prepare(
+      'SELECT qty FROM voucher_lines WHERE voucher_id=? ORDER BY line_order,id'
+    );
+    res.json({
+      customer,
+      vouchers: vouchers.map(voucher => ({
+        ...voucher,
+        total_qty: qtyByVoucher.all(voucher.id)
+          .reduce((sum, line) => sum.plus(String(line.qty)), new Decimal(0))
+          .toFixed(3)
+      }))
+    });
   });
 
   function validate(body, id = 0) {
@@ -46,6 +78,8 @@ export default function customers(db) {
     if (!name) return { status: 400, error: 'Name is required' };
     if (name.length > 200) return { status: 400, error: 'Name is too long' };
 
+    const contactName = collapseSpaces(body.contact_name);
+    if (contactName.length > 200) return { status: 400, error: 'Customer name is too long' };
     const phone = collapseSpaces(body.phone);
     if (phone && !/^[0-9 +\-]+$/.test(phone)) {
       return { status: 400, error: 'Phone may contain only digits, spaces, + and -' };
@@ -59,9 +93,8 @@ export default function customers(db) {
     }
     return { status: 200, value: {
       name,
-      city: collapseSpaces(body.city),
+      contact_name: contactName,
       phone,
-      address: collapseSpaces(body.address),
       opening_balance: openingBalance
     } };
   }
@@ -70,11 +103,21 @@ export default function customers(db) {
     const result = validate(req.body);
     if (result.status !== 200) return res.status(result.status).json({ error: result.error });
     const value = result.value;
-    const saved = db.prepare(`
-      INSERT INTO customers(name,city,phone,address,opening_balance)
-      VALUES(?,?,?,?,?)
-    `).run(value.name, value.city, value.phone, value.address, value.opening_balance);
-    res.status(201).json({ id: saved.lastInsertRowid });
+    const saved = db.transaction(() => {
+      const currentMax = db.prepare('SELECT COALESCE(MAX(customer_no),0) AS max_no FROM customers').get().max_no;
+      const sequence = db.prepare('SELECT next_no FROM customer_no_sequence WHERE id=1').get();
+      const customerNo = Math.max(Number(sequence?.next_no || 1), Number(currentMax) + 1);
+      db.prepare(`
+        INSERT INTO customer_no_sequence(id,next_no) VALUES(1,?)
+        ON CONFLICT(id) DO UPDATE SET next_no=excluded.next_no
+      `).run(customerNo + 1);
+      const result = db.prepare(`
+        INSERT INTO customers(customer_no,name,contact_name,phone,opening_balance)
+        VALUES(?,?,?,?,?)
+      `).run(customerNo, value.name, value.contact_name, value.phone, value.opening_balance);
+      return { id: result.lastInsertRowid, customer_no: customerNo };
+    })();
+    res.status(201).json(saved);
   });
 
   router.put('/:id', (req, res) => {
@@ -87,9 +130,9 @@ export default function customers(db) {
     const value = result.value;
     db.prepare(`
       UPDATE customers
-      SET name=?,city=?,phone=?,address=?,opening_balance=?
+      SET name=?,contact_name=?,phone=?,opening_balance=?
       WHERE id=?
-    `).run(value.name, value.city, value.phone, value.address, value.opening_balance, id);
+    `).run(value.name, value.contact_name, value.phone, value.opening_balance, id);
     res.json({ ok: true });
   });
 

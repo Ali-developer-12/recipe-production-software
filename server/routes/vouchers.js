@@ -63,10 +63,11 @@ export default function vouchers(db) {
       'SELECT * FROM voucher_lines WHERE voucher_id=? ORDER BY line_order,id'
     ).all(voucher.id);
     const customer = voucher.customer_id
-      ? db.prepare('SELECT city,phone,address FROM customers WHERE id=?').get(voucher.customer_id)
+      ? db.prepare('SELECT customer_no,city,phone,address FROM customers WHERE id=?').get(voucher.customer_id)
       : null;
     res.json({
       ...voucher,
+      customer_no: customer?.customer_no ?? null,
       customer_city: customer?.city || '',
       customer_phone: customer?.phone || '',
       lines

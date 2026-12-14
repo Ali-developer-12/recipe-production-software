@@ -44,7 +44,9 @@ export default function CustomerLookup({
     });
   }
 
-  const label = value ? `${value.name}${value.city ? ` — ${value.city}` : ''}` : placeholder;
+  const label = value
+    ? `${value.customer_no ? `${value.customer_no} ` : ''}${value.name}`
+    : placeholder;
 
   return <span className="customer-lookup-wrap">
     <button
@@ -83,6 +85,9 @@ export default function CustomerLookup({
               }
             }} />
         </label>
+        <div className="customer-lookup-columns" aria-hidden="true">
+          <strong>No</strong><strong>Shop Name</strong><strong>Phone</strong>
+        </div>
         <div className="customer-lookup-list" role="listbox">
           {rows.map((row, index) => <button type="button" role="option"
             key={row.id}
@@ -105,7 +110,7 @@ export default function CustomerLookup({
                 setOpen(false);
               }
             }}>
-            <strong>{row.name}</strong><small>{row.city || ''}</small>
+            <span>{row.customer_no}</span><strong>{row.name}</strong><small>{row.phone}</small>
           </button>)}
           {!rows.length && <p className="phase5-empty">No customers found.</p>}
         </div>

@@ -8,6 +8,7 @@ import products from './routes/products.js';
 import production from './routes/production.js';
 import customers from './routes/customers.js';
 import vouchers from './routes/vouchers.js';
+import voucherItems, { voucherSizes } from './routes/voucherItems.js';
 import receipts from './routes/receipts.js';
 import ledger from './routes/ledger.js';
 
@@ -29,6 +30,8 @@ export function createApp({
   app.use('/api/production', requireLogin, production(db));
   app.use('/api/customers', requireLogin, customers(db));
   app.use('/api/vouchers', requireLogin, vouchers(db));
+  app.use('/api/voucher-items', requireLogin, voucherItems(db));
+  app.use('/api/voucher-sizes', requireLogin, voucherSizes(db));
   app.use('/api/receipts', requireLogin, receipts(db));
   app.use('/api/ledger', requireLogin, ledger(db));
 

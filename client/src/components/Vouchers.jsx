@@ -25,7 +25,7 @@ function lineAmount(line) {
   return Number.isFinite(result) ? result : 0;
 }
 
-export default function VouchersPage({ company, onClose }) {
+export default function VouchersPage({ company, initialVoucherId = null, initialPrint = false, onClose }) {
   const [voucherList, setVoucherList] = useState([]);
   const [voucher, setVoucher] = useState(null);
   const [voucherDate, setVoucherDate] = useState(todayIso());
@@ -96,6 +96,7 @@ export default function VouchersPage({ company, onClose }) {
     setVoucherNo(saved.voucher_no);
     setCustomer({
       id: saved.customer_id,
+      customer_no: saved.customer_no,
       name: saved.customer_name,
       city: saved.customer_city || '',
       phone: saved.customer_phone || ''
@@ -124,6 +125,7 @@ export default function VouchersPage({ company, onClose }) {
         rate: line.rate == null ? '' : String(line.rate)
       }))
     }));
+    return saved;
   }
 
   async function newVoucher() {
@@ -157,6 +159,11 @@ export default function VouchersPage({ company, onClose }) {
   useEffect(() => {
     refreshList().catch(error => setMessage(error.message));
     previewNo(todayIso());
+    if (initialVoucherId) {
+      loadVoucher({ id: initialVoucherId })
+        .then(() => { if (initialPrint) setPrintOpen(true); })
+        .catch(error => setMessage(error.message));
+    }
     api('/vouchers/sizes').then(setSizes).catch(() => setSizes([]));
     api('/vouchers/lookup/products').then(setProducts).catch(() => setProducts([]));
     const handler = event => {
@@ -547,6 +554,7 @@ function VoucherPrintPreview({ company, voucher, onClose }) {
         <div className="voucher-print-party">
           <strong>Customer:</strong>
           <div>{voucher.customer?.name || ''}
+            {voucher.customer?.customer_no ? <span>Customer No: {voucher.customer.customer_no}</span> : null}
             {(voucher.customer?.city || voucher.customer?.phone) &&
               <span>{[voucher.customer?.city, voucher.customer?.phone].filter(Boolean).join(' · ')}</span>}
           </div>

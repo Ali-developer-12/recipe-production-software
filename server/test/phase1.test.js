@@ -131,6 +131,6 @@ test('migration runner is safe to execute twice', t => {
   const first = openDb(dbPath);
   first.close();
   const second = openDb(dbPath);
-  assert.equal(second.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 6);
+  assert.equal(second.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 7);
   second.close();
 });
