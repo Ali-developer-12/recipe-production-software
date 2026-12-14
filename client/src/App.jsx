@@ -6,6 +6,10 @@ import {
   TitleStrip, Toolbar, BlockCaption, FindPopup, MessageBox, PasswordDialog
 } from './components/Legacy.jsx';
 import { ItemsAllPage, ItemsPage } from './components/Phase5.jsx';
+import CustomersPage from './components/Customers.jsx';
+import VouchersPage from './components/Vouchers.jsx';
+import ReceiptsPage from './components/Receipts.jsx';
+import LedgerPage from './components/Ledger.jsx';
 import DecimalInput from './components/DecimalInput.jsx';
 import useArrowNav from './components/useArrowNav.js';
 
@@ -18,6 +22,122 @@ const safeDecimal = value => {
   }
 };
 
+function ProductionPrintBlock({ production }) {
+  const lines = production.lines || [];
+  const total = lines.reduce((sum, line) =>
+    sum.plus(safeDecimal(line.qty)), new Decimal(0)).toFixed(3);
+  const quantity = Number(production.quantity || 0).toFixed(3).replace(/\.?0+$/, '');
+  return <article className="print-block">
+    <div className="print-header-row">
+      <strong>{production.prod_no}</strong><span>{production.prod_date}</span>
+    </div>
+    <div className="print-product-row">
+      <strong>{production.product_name}{production.shade ? ` - ${production.shade}` : ''}</strong>
+      <span>Qty: {quantity} {production.unit === 'GALLON' ? 'GLN' : 'KG'}</span>
+    </div>
+    <table className="print-table">
+      <thead><tr><th>Item Name</th><th>Qty</th><th>Remarks</th></tr></thead>
+      <tbody>{lines.map((line, index) => <tr key={`${line.item_name}-${index}`}>
+        <td>{line.item_name}</td><td>{Number(line.qty).toFixed(3)}</td><td></td>
+      </tr>)}</tbody>
+      <tfoot><tr><td>Total:</td><td>{total}</td><td></td></tr></tfoot>
+    </table>
+  </article>;
+}
+
+function PrintSeveralDialog({
+  rows, selectedIds, date, search, onDate, onSearch, onToggle, onSelectAll,
+  onPreview, onClose
+}) {
+  const rootRef = useRef(null);
+  const rowRefs = useRef([]);
+  useArrowNav(rootRef, { onEscape: onClose, autoFocus: true });
+
+  function handleKeyDown(event) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+      event.preventDefault();
+      onSelectAll();
+    } else if (event.key === 'Enter' && !event.target.matches('button')) {
+      event.preventDefault();
+      onPreview();
+    }
+  }
+
+  return <div className="modal-shade print-modal-shade">
+    <section className="print-several-dialog" role="dialog" aria-modal="true"
+      aria-label="Print Several" ref={rootRef} onKeyDown={handleKeyDown}>
+      <header className="print-several-title"><strong>Print Several</strong>
+        <button type="button" className="close-button" aria-label="Close" onClick={onClose}>✕</button>
+      </header>
+      <div className="print-several-filters">
+        <label>Date<input className="date-field" type="text" value={date} placeholder="DD-MM-YYYY"
+          onChange={event => onDate(event.target.value)} /></label>
+        <label>Search<input type="search" value={search} placeholder="No, item, or shade"
+          onChange={event => onSearch(event.target.value)} /></label>
+        <button type="button" onClick={onSelectAll}>Select All</button>
+        <span>{selectedIds.length} selected</span>
+      </div>
+      <div className="print-several-list" role="list">
+        {rows.map((row, index) => <div key={row.id} role="checkbox" aria-checked={selectedIds.includes(row.id)}
+          tabIndex={0} ref={element => { rowRefs.current[index] = element; }}
+          className={`print-several-row ${selectedIds.includes(row.id) ? 'selected' : ''}`}
+          onClick={() => onToggle(row.id)}
+          onKeyDown={event => {
+            if (event.key === ' ') {
+              event.preventDefault();
+              onToggle(row.id);
+            } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+              if (rowRefs.current[next]) {
+                event.preventDefault();
+                rowRefs.current[next].focus();
+              }
+            }
+          }}>
+          <span className="print-several-check" aria-hidden="true">{selectedIds.includes(row.id) ? '✓' : ''}</span>
+          <span>{row.prod_no}</span><span>{row.prod_date}</span>
+          <span>{row.product_name}{row.shade ? ` - ${row.shade}` : ''}</span>
+          <span>{row.quantity} {row.unit === 'GALLON' ? 'GLN' : 'KG'}</span>
+        </div>)}
+        {!rows.length && <div className="phase5-empty">No saved productions match these filters.</div>}
+      </div>
+      <footer className="print-several-actions">
+        <button type="button" className="primary" disabled={!selectedIds.length} onClick={onPreview}>Preview</button>
+        <button type="button" onClick={onClose}>Cancel</button>
+      </footer>
+    </section>
+  </div>;
+}
+
+function PrintPreviewDialog({ productions, onClose }) {
+  const rootRef = useRef(null);
+  useArrowNav(rootRef, { onEscape: onClose, autoFocus: true });
+
+  return <div className="modal-shade print-modal">
+    <section className="print-preview-shell" role="dialog" aria-modal="true"
+      aria-label="Print Preview" ref={rootRef} onKeyDown={event => {
+        if (event.key === 'Enter' && event.target.tagName !== 'BUTTON') {
+          event.preventDefault();
+          window.print();
+        }
+      }}>
+      <div className="print-toolbar">
+        <strong>Print Preview</strong>
+        <div>
+          <button type="button" data-autofocus onClick={() => window.print()}>Print</button>
+          <button type="button" onClick={onClose}>Close</button>
+        </div>
+      </div>
+      <article className="print-sheet">
+        <div className="print-grid">
+          {productions.map((production, index) =>
+            <ProductionPrintBlock key={`${production.id || production.prod_no}-${index}`} production={production} />)}
+        </div>
+      </article>
+    </section>
+  </div>;
+}
+
 export default function App() {
   const [screen, setScreen] = useState('Login');
   const [company, setCompany] = useState('GSN Paint');
@@ -26,6 +146,7 @@ export default function App() {
   const [messageType, setMessageType] = useState('info');
   const [confirmation, setConfirmation] = useState(null);
   const [passwordGate, setPasswordGate] = useState(false);
+  const [protectedScreen, setProtectedScreen] = useState('');
   const [changePassword, setChangePassword] = useState(false);
   const [passwordDialogError, setPasswordDialogError] = useState('');
   const [productionRows, setProductionRows] = useState([]);
@@ -41,18 +162,31 @@ export default function App() {
   const [productionLookupRows, setProductionLookupRows] = useState([]);
   const [productionShadeOptions, setProductionShadeOptions] = useState([]);
   const [printPreview, setPrintPreview] = useState(false);
+  const [printSeveralOpen, setPrintSeveralOpen] = useState(false);
+  const [printDate, setPrintDate] = useState(todayDDMMYYYY());
+  const [printSearch, setPrintSearch] = useState('');
+  const [printSelectedIds, setPrintSelectedIds] = useState([]);
+  const [printProductions, setPrintProductions] = useState([]);
   const [inlineLoginError, setInlineLoginError] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [menuFocus, setMenuFocus] = useState(0);
   const menuFlyoutTimer = useRef(null);
   const productionQuantityRef = useRef(null);
   const productionFormRef = useRef(null);
+  const productionScreenRef = useRef(null);
+  const menuScreenRef = useRef(null);
   const loginRef = useRef(null);
   const productionItemLookupRef = useRef(null);
   const productionShadeLookupRef = useRef(null);
   const menuRefs = useRef([]);
   const flyoutRefs = useRef([]);
   useArrowNav(productionFormRef, { trapTab: false, active: screen === 'Production' });
+  useArrowNav(productionScreenRef, {
+    trapTab: false, active: screen === 'Production', onEscape: () => setScreen('Menu')
+  });
+  useArrowNav(menuScreenRef, {
+    trapTab: false, active: screen === 'Menu', onEscape: () => setFlyout(false)
+  });
   useArrowNav(loginRef, { trapTab: false, autoFocus: true, active: screen === 'Login' });
 
   useEffect(() => {
@@ -70,6 +204,7 @@ export default function App() {
 
   useEffect(() => {
     const handler = event => {
+      if (event.defaultPrevented) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
         if (screen === 'Production') saveProduction();
@@ -80,7 +215,7 @@ export default function App() {
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p' && screen === 'Production') {
         event.preventDefault();
-        setPrintPreview(true);
+        if (!document.querySelector('.modal-shade')) openSinglePrintPreview();
       }
       if (event.key === 'Delete' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
         if (screen === 'Production') deleteProduction();
@@ -88,11 +223,15 @@ export default function App() {
       if (event.key === 'Escape') {
         setFlyout(false);
         if (document.querySelector('.modal-shade')) return;
-        if (screen === 'Items') setScreen('Menu');
+        if (screen === 'Items') {
+          clearUnlock();
+          setScreen('Menu');
+        }
         if (screen === 'Items All') {
           clearUnlock();
           setScreen('Menu');
         }
+
         if (screen === 'Production') setScreen('Menu');
       }
       if (screen === 'Menu' && document.activeElement?.closest('.menu-flyout') &&
@@ -105,29 +244,67 @@ export default function App() {
         setMenuFocus(next);
         menuRefs.current[next]?.focus();
       }
-      if (screen === 'Menu' && event.key === 'Enter' && document.activeElement?.classList.contains('menu-bar')) {
+      if (screen === 'Menu' && event.key === 'Enter' &&
+          document.activeElement?.classList.contains('menu-bar') &&
+          !document.activeElement?.closest('.menu-flyout')) {
         event.preventDefault();
-        document.activeElement.click();
+        const index = menuRefs.current.indexOf(document.activeElement);
+        if (menu[index]?.children) {
+          setFlyout(true);
+          requestAnimationFrame(() =>
+            flyoutRefs.current[`Setup${menu[index].children[0]}`]?.focus());
+        } else {
+          document.activeElement.click();
+        }
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [screen, menuFocus, productionForm]);
+  }, [screen, menuFocus, productionForm, materialLines]);
 
   function enterScreen(name) {
     setFlyout(false);
-    if (name === 'Items All') {
+    const target = name === 'Factory Items' ? 'Items' : name;
+    if (target === 'Items All' || target === 'Items') {
       clearUnlock();
+      setProtectedScreen(target);
       setPasswordGate(true);
       return;
     }
-    setScreen(name);
-    if (name === 'Production') loadProduction();
+    setScreen(target);
+    if (target === 'Production') loadProduction();
   }
 
   function todayDDMMYYYY() {
     const date = new Date();
     return `${String(date.getDate()).padStart(2, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${date.getFullYear()}`;
+  }
+
+  function openPrintSeveral() {
+    setPrintDate(todayDDMMYYYY());
+    setPrintSearch('');
+    setPrintSelectedIds([]);
+    setPrintSeveralOpen(true);
+  }
+
+  function openSinglePrintPreview() {
+    setPrintProductions([{
+      ...productionForm,
+      lines: materialLines.filter(row => !row.total)
+    }]);
+    setPrintPreview(true);
+  }
+
+  async function previewSelectedProductions() {
+    try {
+      const saved = await Promise.all(printSelectedIds.map(id => api(`/production/${id}`)));
+      setPrintProductions(saved);
+      setPrintSeveralOpen(false);
+      setPrintPreview(true);
+    } catch (error) {
+      setMessageType('warning');
+      setMessage(error.message);
+    }
   }
 
   async function loadProduction() {
@@ -305,7 +482,8 @@ export default function App() {
       setUnlock(result.token);
       setPasswordGate(false);
       setChangePassword(false);
-      setScreen('Items All');
+      setScreen(protectedScreen);
+      setProtectedScreen('');
     } catch (error) {
       setMessageType('warning');
       setMessage(error.message);
@@ -362,7 +540,13 @@ export default function App() {
         changeMode={changePassword}
         error={passwordDialogError}
         onOk={unlockItems}
-        onCancel={() => { clearUnlock(); setPasswordGate(false); setChangePassword(false); setScreen('Menu'); }}
+        onCancel={() => {
+          clearUnlock();
+          setPasswordGate(false);
+          setChangePassword(false);
+          setProtectedScreen('');
+          setScreen('Menu');
+        }}
         onChangePassword={values => {
           if (!changePassword) {
             setPasswordDialogError('');
@@ -398,7 +582,7 @@ export default function App() {
   if (screen === 'Menu') {
     const counts = menu.length;
     const mid = (counts - 1) / 2;
-    return <main className="menu-screen" onClick={() => setFlyout(false)}>
+    return <main ref={menuScreenRef} className="menu-screen" onClick={() => setFlyout(false)}>
       <header className="menu-band"><span>{company}</span></header>
       <section className="menu-stack">
         {menu.map((entry, index) => {
@@ -412,18 +596,22 @@ export default function App() {
             ref={element => { menuRefs.current[index] = element; }}
             onFocus={() => {
               setMenuFocus(index);
-              if (entry.children) setFlyout(true);
+              if (!entry.children) setFlyout(false);
             }}
             onKeyDown={event => {
-              if (entry.children && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+              if (entry.children && (event.key === 'ArrowRight' || event.key === 'Enter')) {
                 event.preventDefault();
-                const child = event.key === 'ArrowDown' ? entry.children[0] : entry.children[entry.children.length - 1];
-                flyoutRefs.current[entry.label + child]?.focus();
+                setFlyout(true);
+                requestAnimationFrame(() =>
+                  flyoutRefs.current[`${entry.label}${entry.children[0]}`]?.focus());
               }
             }}
             onMouseEnter={() => {
               if (entry.children) setFlyout(true);
-              else if (menuFlyoutTimer.current) clearTimeout(menuFlyoutTimer.current);
+              else {
+                if (menuFlyoutTimer.current) clearTimeout(menuFlyoutTimer.current);
+                setFlyout(false);
+              }
             }}
             onMouseLeave={() => {
               if (entry.children) {
@@ -454,6 +642,13 @@ export default function App() {
                   onFocus={() => setFlyout(true)}
                   onClick={event => { event.stopPropagation(); enterScreen(child); }}
                   onKeyDown={event => {
+                    if (event.key === 'ArrowLeft' || event.key === 'Escape') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setFlyout(false);
+                      menuRefs.current[menu.findIndex(item => item.label === entry.label)]?.focus();
+                      return;
+                    }
                     if (event.key === 'Enter') {
                       event.preventDefault();
                       event.stopPropagation();
@@ -480,7 +675,10 @@ export default function App() {
   }
 
   if (screen === 'Items') {
-    return <ItemsPage company={company} onClose={() => setScreen('Menu')} />;
+    return <ItemsPage company={company} onClose={() => {
+      clearUnlock();
+      setScreen('Menu');
+    }} />;
   }
 
   if (screen === 'Items All') {
@@ -490,10 +688,32 @@ export default function App() {
     }} />;
   }
 
+  if (screen === 'Customers') {
+    return <CustomersPage company={company} onClose={() => setScreen('Menu')} />;
+  }
+
+  if (screen === 'Issue Voucher') {
+    return <VouchersPage company={company} onClose={() => setScreen('Menu')} />;
+  }
+
+  if (screen === 'Customer Receipts') {
+    return <ReceiptsPage company={company} onClose={() => setScreen('Menu')} />;
+  }
+
+  if (screen === 'Customer Ledger') {
+    return <LedgerPage company={company} onClose={() => setScreen('Menu')} />;
+  }
+
   if (screen === 'Production') {
     const totalQty = materialLines.reduce((sum, row) => sum.plus(safeDecimal(row.qty)), new Decimal(0));
-    const printQuantity = Number(productionForm.quantity || 0).toFixed(3).replace(/\.?0+$/, '');
-    return <main className="child-screen production-screen">
+    const printRows = productionRows.filter(row => {
+      if (printDate && row.prod_date !== printDate) return false;
+      const searchable = `${row.prod_no} ${row.prod_date} ${row.product_name} ${row.shade || ''}`.toLowerCase();
+      return !printSearch.trim() || searchable.includes(printSearch.trim().toLowerCase());
+    });
+    const allPrintRowsSelected = printRows.length > 0 &&
+      printRows.every(row => printSelectedIds.includes(row.id));
+    return <main ref={productionScreenRef} className="child-screen production-screen">
       <TitleStrip title={`${company} - [Production]`} onClose={() => setScreen('Menu')} />
       <Toolbar actions={[
         { label: 'Insert', onClick: loadProduction },
@@ -503,17 +723,18 @@ export default function App() {
         { label: 'Prev', onClick: () => openSavedProduction(Math.max(0, productionSelected - 1)) },
         { label: 'Next', onClick: () => openSavedProduction(Math.min(productionRows.length - 1, productionSelected + 1)) },
         { label: 'Last', onClick: () => openSavedProduction(productionRows.length - 1) },
-        { label: 'Print', onClick: () => setPrintPreview(true) }
+        { label: 'Print', onClick: openSinglePrintPreview },
+        { label: 'Print Several…', onClick: openPrintSeveral }
       ]} />
       <div className="production-layout">
         <section className="production-fields">
           <BlockCaption teal>Production</BlockCaption>
-          <div className="production-form" ref={productionFormRef}>
+          <div className="production-form form-grid" ref={productionFormRef}>
             <label>Production ID
               <input className="readonly" readOnly value={productionForm.prod_no} />
             </label>
             <label>Production Date
-              <input data-nav-skip value={productionForm.prod_date} onChange={event =>
+              <input className="date-field" value={productionForm.prod_date} onChange={event =>
                 updateProductionField('prod_date', event.target.value)} />
             </label>
             <label>Item
@@ -529,7 +750,7 @@ export default function App() {
                     openProductionLookup('product', event.key.length === 1 ? event.key : '');
                   }
                 }}>
-                <span>{productionForm.product_name || 'Select product'}</span><span>...</span>
+                <span className="lookup-field-label">{productionForm.product_name || 'Select product'}</span><span>...</span>
               </button><small className="lookup-hint">Enter = choose from list</small>
             </label>
             <label>Colour/Shade
@@ -546,7 +767,7 @@ export default function App() {
                   }
                 }}
                 disabled={!productionForm.product_id || productionShadeOptions.length === 0}>
-                <span>{productionForm.shade || 'Select colour/shade'}</span><span>...</span>
+                <span className="lookup-field-label">{productionForm.shade || 'Select colour/shade'}</span><span>...</span>
               </button><small className="lookup-hint">Enter = choose from list</small>
             </label>
             <label>Quantity
@@ -562,10 +783,12 @@ export default function App() {
                     onClick={() => updateProductionField('unit', unit)}
                     onKeyDown={event => {
                       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-                        event.preventDefault();
                         const nextUnit = event.key === 'ArrowRight' ? 'GALLON' : 'KG';
-                        updateProductionField('unit', nextUnit);
-                        event.currentTarget.parentElement?.querySelector(`[aria-label="${nextUnit}"]`)?.focus();
+                        if (nextUnit !== productionForm.unit) {
+                          event.preventDefault();
+                          updateProductionField('unit', nextUnit);
+                          event.currentTarget.parentElement?.querySelector(`[aria-label="${nextUnit}"]`)?.focus();
+                        }
                       }
                     }}>{unit}</button>)}
                 </span>
@@ -575,19 +798,19 @@ export default function App() {
               onClick={() => calculateProduction()}>Load Usage &gt;&gt;&gt;</button>
           </div>
         </section>
-        <section className="material-grid">
+        <section className="material-grid table-wrap">
           <BlockCaption teal>Material</BlockCaption>
           <table className="legacy-grid production-grid">
             <thead><tr><th style={{ width: 56 }}>Sr</th><th>Item Name</th>
               <th style={{ width: 140 }}>Qty Used</th></tr></thead>
             <tbody>
-              {materialLines.map((row, index) => <tr key={`${row.item_name}-${index}`}>
+              {materialLines.map((row, index) => <tr key={`${row.item_name}-${index}`} tabIndex={0}>
                 <td className="row-selector">{row.sr}</td>
                 <td>{row.item_name}</td>
                 <td className="qty-cell">{Number(row.qty).toFixed(3)}</td>
               </tr>)}
             </tbody>
-            <tfoot><tr><td className="row-selector"></td><td><strong>Total</strong></td>
+            <tfoot><tr tabIndex={0}><td className="row-selector"></td><td><strong>Total</strong></td>
               <td className="qty-cell"><strong>{totalQty.toFixed(3)}</strong></td></tr></tfoot>
           </table>
         </section>
@@ -621,40 +844,25 @@ export default function App() {
         onCancel={confirmation.cancel || (() => setConfirmation(null))}
       />}
       <MessageBox message={message} type={messageType} close={() => setMessage('')} />
-      {printPreview && <div className="modal-shade print-modal" onKeyDown={event => {
-        if (event.key === 'Escape') {
-          event.preventDefault(); event.stopPropagation(); setPrintPreview(false);
-        } else if (event.key === 'Enter' && event.target.tagName !== 'BUTTON') {
-          event.preventDefault(); window.print();
-        }
-      }}>
-        <div className="print-preview-shell">
-          <div className="print-toolbar">
-            <strong>Print Preview</strong>
-            <div>
-              <button type="button" autoFocus onClick={() => window.print()}>Print</button>
-              <button type="button" onClick={() => setPrintPreview(false)}>Close</button>
-            </div>
-          </div>
-          <article className="print-sheet">
-            <div className="print-block">
-              <div className="print-header-row"><strong>{productionForm.prod_no}</strong><span>Date: {productionForm.prod_date}</span></div>
-              <div className="print-product">{productionForm.product_name}</div>
-              {productionForm.shade && <div className="print-shade">{productionForm.shade}</div>}
-              <div className="print-qty">Qty: {printQuantity} {productionForm.unit === 'GALLON' ? 'GLN' : 'KG'}</div>
-            </div>
-            <table className="print-table">
-              <thead><tr><th>Item Name</th><th>Qty</th><th>Remarks</th></tr></thead>
-              <tbody>
-                {materialLines.filter(row => !row.total).map(row =>
-                  <tr key={`${row.sr}-${row.item_name}`}><td>{row.item_name}</td><td>{Number(row.qty).toFixed(3)}</td><td></td></tr>)}
-              </tbody>
-              <tfoot><tr><td>Total:</td><td>{totalQty.toFixed(3)}</td><td></td></tr></tfoot>
-            </table>
-            <div className="print-page-number">Page 1 of 1</div>
-          </article>
-        </div>
-      </div>}
+      {printSeveralOpen && <PrintSeveralDialog
+        rows={printRows}
+        selectedIds={printSelectedIds}
+        date={printDate}
+        search={printSearch}
+        onDate={setPrintDate}
+        onSearch={setPrintSearch}
+        onToggle={id => setPrintSelectedIds(current => current.includes(id)
+          ? current.filter(selected => selected !== id) : [...current, id])}
+        onSelectAll={() => setPrintSelectedIds(allPrintRowsSelected
+          ? current => current.filter(id => !printRows.some(row => row.id === id))
+          : current => [...new Set([...current, ...printRows.map(row => row.id)])])}
+        onPreview={previewSelectedProductions}
+        onClose={() => setPrintSeveralOpen(false)}
+      />}
+      {printPreview && <PrintPreviewDialog
+        productions={printProductions}
+        onClose={() => setPrintPreview(false)}
+      />}
     </main>;
   }
 

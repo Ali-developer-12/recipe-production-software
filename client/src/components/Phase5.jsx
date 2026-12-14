@@ -82,13 +82,18 @@ function FlashToast({ message }) {
 }
 
 function rowKeyDown(event, index, length, focusRow) {
+  if (event.target !== event.currentTarget) return;
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    event.preventDefault();
-    focusRow(Math.max(0, Math.min(length - 1, index + (event.key === 'ArrowDown' ? 1 : -1))));
+    const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+    if (next >= 0 && next < length) {
+      event.preventDefault();
+      focusRow(next);
+    }
   }
 }
 
 export function ItemsPage({ company, onClose }) {
+  const screenRef = useRef(null);
   const [items, setItems] = useState([]);
   const [query, setQuery] = useState('');
   const [form, setForm] = useState(null);
@@ -100,6 +105,7 @@ export function ItemsPage({ company, onClose }) {
   const rowRefs = useRef({});
   const toastTimer = useRef(null);
   const [flashId, setFlashId] = useState(null);
+  useArrowNav(screenRef, { trapTab: false, onEscape: onClose });
 
   async function reload() {
     setItems(await api('/items'));
@@ -145,7 +151,7 @@ export function ItemsPage({ company, onClose }) {
       setFlashId(id);
       setTimeout(() => setFlashId(null), 600);
       requestAnimationFrame(() => rowRefs.current[id]?.scrollIntoView({ block: 'nearest' }));
-      showToast(form.id ? 'Item updated.' : 'Item added.');
+      showToast(form.id ? 'Factory item updated.' : 'Factory item added.');
       if (addAnother && !form.id) {
         setForm({ id: null, name: '', code: '', price: '' });
         requestAnimationFrame(() => document.querySelector('.phase5-item-form [data-autofocus]')?.focus());
@@ -164,7 +170,7 @@ export function ItemsPage({ company, onClose }) {
       await api(`/items/${item.id}`, { method: 'DELETE' });
       setConfirmation(null);
       await reload();
-      showToast('Item deleted.');
+      showToast('Factory item deleted.');
     } catch (error) {
       setConfirmation(current => current ? { ...current, error: error.message } : current);
     }
@@ -186,13 +192,13 @@ export function ItemsPage({ company, onClose }) {
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  return <main className="child-screen phase5-screen items-page">
-    <TitleStrip title={`${company} - [Items]`} onClose={onClose} />
+  return <main ref={screenRef} className="child-screen phase5-screen items-page">
+    <TitleStrip title={`${company} - [Factory Items]`} onClose={onClose} />
     <div className="phase5-list-toolbar">
-      <SearchBox value={query} onChange={setQuery} inputRef={searchRef} placeholder="Search name or code…" />
-      <button type="button" className="primary" onClick={() => openForm()}><span aria-hidden="true">＋</span> Add Item</button>
+      <SearchBox value={query} onChange={setQuery} inputRef={searchRef} placeholder="Search factory item name or code…" />
+      <button type="button" className="primary" onClick={() => openForm()}><span aria-hidden="true">＋</span> Add Factory Item</button>
     </div>
-    <div className="phase5-table-wrap">
+    <div className="table-wrap phase5-table-wrap">
       <table className="phase5-table items-table">
         <thead><tr><th>Sr</th><th>Name</th><th>Code</th><th className="numeric">Price</th><th>Actions</th></tr></thead>
         <tbody>
@@ -203,9 +209,12 @@ export function ItemsPage({ company, onClose }) {
               if (event.target === event.currentTarget && event.key === 'Enter') {
                 event.preventDefault(); openForm(item);
               }
+              if (event.target === event.currentTarget && event.key === 'F2') {
+                event.preventDefault(); openForm(item);
+              }
               if (event.target === event.currentTarget && event.key === 'Delete') {
                 event.preventDefault();
-                setConfirmation({ item, message: `Delete item ${item.name}?`, error: '' });
+                setConfirmation({ item, message: `Delete factory item ${item.name}?`, error: '' });
               }
               rowKeyDown(event, index, filtered.length, next => rowRefs.current[filtered[next]?.id]?.focus());
             }}>
@@ -214,17 +223,17 @@ export function ItemsPage({ company, onClose }) {
             <td className="phase5-actions">
               <button type="button" className="secondary" onClick={() => openForm(item)} aria-label={`Edit ${item.name}`}><ActionIcon type="edit" /> Edit</button>
               <button type="button" className="danger-outline" onClick={() =>
-                setConfirmation({ item, message: `Delete item ${item.name}?`, error: '' })} aria-label={`Delete ${item.name}`}><ActionIcon type="delete" /> Delete</button>
+                setConfirmation({ item, message: `Delete factory item ${item.name}?`, error: '' })} aria-label={`Delete factory item ${item.name}`}><ActionIcon type="delete" /> Delete</button>
             </td>
           </tr>)}
           {!filtered.length && <tr><td colSpan="5" className="phase5-empty">
-            {items.length ? 'No items match your search.' : 'No items yet — click + Add Item.'}
+            {items.length ? 'No factory items match your search.' : 'No factory items yet — click + Add Factory Item.'}
           </td></tr>}
         </tbody>
       </table>
     </div>
-    <footer className="phase5-list-footer">{filtered.length} {filtered.length === 1 ? 'item' : 'items'}</footer>
-    {form && <Modal title={form.id ? 'Edit Item' : 'Add Item'} onClose={() => setForm(null)}
+    <footer className="phase5-list-footer">{filtered.length} {filtered.length === 1 ? 'factory item' : 'factory items'}</footer>
+    {form && <Modal title={form.id ? 'Edit Factory Item' : 'Add Factory Item'} onClose={() => setForm(null)}
       className="phase5-item-form" width="440px">
       <form className="phase5-form" onSubmit={event => saveForm(event)}>
         <label>Name<input data-autofocus value={form.name} onChange={event => {
@@ -245,7 +254,7 @@ export function ItemsPage({ company, onClose }) {
         </div>
       </form>
     </Modal>}
-    {confirmation && <ConfirmDialog title="Delete Item" message={confirmation.message}
+    {confirmation && <ConfirmDialog title="Delete Factory Item" message={confirmation.message}
       error={confirmation.error} onYes={() => deleteItem(confirmation.item)}
       onNo={() => setConfirmation(null)} onClose={() => setConfirmation(null)} />}
     <FlashToast message={toast} />
@@ -366,6 +375,7 @@ function ItemPicker({ items, selected, onSelect, inputRef }) {
         setQuery(event.target.value); onSelect(null); setOpen(true); setActive(0);
       }}
       onKeyDown={event => {
+        if (event.shiftKey && ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
         const openOptions = event.key === 'F4' ||
           (event.altKey && event.key === 'ArrowDown');
         if (openOptions) {
@@ -399,6 +409,11 @@ function ItemPicker({ items, selected, onSelect, inputRef }) {
             optionsRef.current?.querySelectorAll('button')[next]?.focus();
           } else if (event.key === 'Enter') {
             event.preventDefault(); choose(item);
+          } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault();
+            inputRef.current?.focus();
+            const position = event.key === 'ArrowLeft' ? Math.max(0, query.length - 1) : Math.min(query.length, 1);
+            inputRef.current?.setSelectionRange(position, position);
           } else if (event.key === 'Escape') {
             event.preventDefault(); setOpen(false); inputRef.current?.focus();
           }
@@ -559,7 +574,7 @@ function FormulaDialog({ title, particularId, items, initialRows, getCopyOptions
       <button type="button" className="secondary copy-formula-button" onClick={openCopy}>Copy formula from…</button>
       {error && <div className="inline-error formula-inline-error" role="alert">{error}</div>}
     </form>
-    <div className="phase5-table-wrap formula-table-wrap">
+    <div className="table-wrap phase5-table-wrap formula-table-wrap">
       <table className="phase5-table formula-table">
         <thead><tr><th>#</th><th>Item Name</th><th>Code</th><th className="numeric">Qty (per KG)</th>
           <th className="numeric">Rate</th><th className="numeric">Cost</th><th>Actions</th></tr></thead>
@@ -567,9 +582,12 @@ function FormulaDialog({ title, particularId, items, initialRows, getCopyOptions
           {lines.map((row, index) => <tr key={`${row.item_id}-${index}`} tabIndex={0}
             onKeyDown={event => {
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                event.preventDefault();
                 const next = index + (event.key === 'ArrowDown' ? 1 : -1);
-                event.currentTarget.parentElement?.querySelectorAll('tr[tabindex="0"]')[next]?.focus();
+                const row = event.currentTarget.parentElement?.querySelectorAll('tr[tabindex="0"]')[next];
+                if (row) {
+                  event.preventDefault();
+                  row.focus();
+                }
               } else if (event.target === event.currentTarget &&
                   (event.key === 'Enter' || event.key === 'F2')) {
                 event.preventDefault(); editRow(index);
@@ -648,6 +666,7 @@ function FormulaDialog({ title, particularId, items, initialRows, getCopyOptions
 }
 
 export function ItemsAllPage({ company, onClose }) {
+  const screenRef = useRef(null);
   const [products, setProducts] = useState([]);
   const [items, setItems] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
@@ -668,6 +687,7 @@ export function ItemsAllPage({ company, onClose }) {
   const addParticularRef = useRef(null);
   const directFormulaRef = useRef(null);
   const toastTimer = useRef(null);
+  useArrowNav(screenRef, { trapTab: false, onEscape: onClose });
 
   const product = products.find(row => Number(row.id) === Number(selectedId));
   const filteredProducts = useMemo(() => {
@@ -918,7 +938,7 @@ export function ItemsAllPage({ company, onClose }) {
     sum.plus(decimal(line.value_per_kg).times(decimal(line.rate))), new Decimal(0));
   const directTotalQty = directFormula.reduce((sum, line) => sum.plus(decimal(line.value_per_kg)), new Decimal(0));
 
-  return <main className="child-screen phase5-screen items-all-page">
+  return <main ref={screenRef} className="child-screen phase5-screen items-all-page">
     <TitleStrip title={`${company} - [Items All]`} onClose={onClose} />
     <div className="items-all-panels">
       <section className="phase5-card product-card">
@@ -977,7 +997,7 @@ export function ItemsAllPage({ company, onClose }) {
             onClick={() => setParticularForm({ id: null, type: '' })}>＋ Add Particular</button>
         </header>
         {!product && <div className="phase5-empty">Select or add a product.</div>}
-        {product && particulars.length > 0 && <div className="phase5-table-wrap particulars-table-wrap">
+        {product && particulars.length > 0 && <div className="table-wrap phase5-table-wrap particulars-table-wrap">
           <table className="phase5-table particulars-table">
             <thead><tr><th>Sr</th><th>Type</th><th>F.Code</th><th>Valid</th><th className="numeric">Cost/KG</th><th>Actions</th></tr></thead>
             <tbody>{particulars.map((row, index) => <tr key={row.id}

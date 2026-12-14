@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS customers(
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL COLLATE NOCASE,
+  city TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  opening_balance REAL NOT NULL DEFAULT 0,
+  UNIQUE(name COLLATE NOCASE)
+);
+
+CREATE INDEX IF NOT EXISTS idx_customers_city ON customers(city);

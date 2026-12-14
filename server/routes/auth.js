@@ -15,18 +15,20 @@ export default function auth(db) {
   });
 
   router.post('/unlock', (req, res) => {
-    const username = String(req.body.username || process.env.ADMIN_USERNAME || 'admin').trim();
-    const user = db.prepare('SELECT * FROM users WHERE username=? COLLATE NOCASE').get(username);
-    if (!user || !bcrypt.compareSync(String(req.body.password || ''), user.password_hash)) {
+    const setting = db.prepare(
+      'SELECT value FROM app_settings WHERE key=?'
+    ).get('setup_password_hash');
+    if (!setting || !bcrypt.compareSync(String(req.body.password || ''), setting.value)) {
       return res.status(401).json({ error: 'Invalid password' });
     }
-    res.json({ token: token(user, '30m', 'unlock') });
+    res.json({ token: token({ id: 0 }, '30m', 'unlock') });
   });
 
   router.post('/change-password', (req, res) => {
-    const username = String(req.body.username || process.env.ADMIN_USERNAME || 'admin').trim();
-    const user = db.prepare('SELECT * FROM users WHERE username=? COLLATE NOCASE').get(username);
-    if (!user || !bcrypt.compareSync(String(req.body.oldPassword || ''), user.password_hash)) {
+    const setting = db.prepare(
+      'SELECT value FROM app_settings WHERE key=?'
+    ).get('setup_password_hash');
+    if (!setting || !bcrypt.compareSync(String(req.body.oldPassword || ''), setting.value)) {
       return res.status(400).json({ error: 'Old password is incorrect' });
     }
     const newPassword = String(req.body.newPassword || '');
@@ -36,8 +38,8 @@ export default function auth(db) {
     if (newPassword !== String(req.body.confirmPassword || '')) {
       return res.status(400).json({ error: 'New passwords do not match' });
     }
-    db.prepare('UPDATE users SET password_hash=? WHERE id=?')
-      .run(bcrypt.hashSync(newPassword, 10), user.id);
+    db.prepare('UPDATE app_settings SET value=? WHERE key=?')
+      .run(bcrypt.hashSync(newPassword, 10), 'setup_password_hash');
     res.json({ ok: true });
   });
   return router;

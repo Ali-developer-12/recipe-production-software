@@ -1,1 +1,1 @@
-export default [{label:'Production',screen:'Production'},{label:'Setup',children:['Items All','Items']},{label:'Exit',action:'exit'}];
+export default [{label:'Production',screen:'Production'},{label:'Accounts',children:['Customer Receipts']},{label:'General Reports',children:['Customer Ledger']},{label:'Setup',children:['Items All','Factory Items','Customers']},{label:'Issue Voucher',screen:'Issue Voucher'},{label:'Exit',action:'exit'}];

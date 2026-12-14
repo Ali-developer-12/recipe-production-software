@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 const fieldSelector = 'input:not(:disabled):not([readonly]):not([type="hidden"]):not([data-nav-skip]), select:not(:disabled):not([data-nav-skip]), textarea:not(:disabled):not([data-nav-skip]), [data-nav-field]:not(:disabled):not([data-nav-skip])';
 const focusableSelector = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]';
 const buttonGroups = '.phase5-modal-actions, .popup-actions, .formula-entry-actions, .print-toolbar > div';
+const rowSelector = 'tr[tabindex="0"], [role="option"][tabindex="0"], [role="menuitem"][tabindex="0"]';
 
 function selectText(element) {
   if (element instanceof HTMLInputElement &&
@@ -14,7 +15,37 @@ function selectText(element) {
 function focusElement(element) {
   if (!element) return;
   element.focus();
+  element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   selectText(element);
+}
+
+function nearestInDirection(root, current, key) {
+  const origin = current.getBoundingClientRect();
+  const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
+  const sign = key === 'ArrowRight' || key === 'ArrowDown' ? 1 : -1;
+  const originPrimary = horizontal ? origin.left + origin.width / 2 : origin.top + origin.height / 2;
+  const originPerpendicularStart = horizontal ? origin.top : origin.left;
+  const originPerpendicularEnd = horizontal ? origin.bottom : origin.right;
+  const candidates = [...root.querySelectorAll(focusableSelector)]
+    .filter(element => element !== current && element.getClientRects().length &&
+      !(current.matches(rowSelector) && element.closest(rowSelector) === current));
+  const scored = candidates.map(element => {
+    const rect = element.getBoundingClientRect();
+    const primary = horizontal ? rect.left + rect.width / 2 : rect.top + rect.height / 2;
+    const distance = (primary - originPrimary) * sign;
+    if (distance <= 0) return null;
+    const perpendicularStart = horizontal ? rect.top : rect.left;
+    const perpendicularEnd = horizontal ? rect.bottom : rect.right;
+    const overlaps = perpendicularStart <= originPerpendicularEnd &&
+      perpendicularEnd >= originPerpendicularStart;
+    const perpendicularCenter = horizontal ? rect.top + rect.height / 2 : rect.left + rect.width / 2;
+    const originPerpendicularCenter = horizontal
+      ? origin.top + origin.height / 2 : origin.left + origin.width / 2;
+    return { element, overlaps, distance, offset: Math.abs(perpendicularCenter - originPerpendicularCenter) };
+  }).filter(Boolean);
+  scored.sort((a, b) => Number(b.overlaps) - Number(a.overlaps) ||
+    a.distance - b.distance || a.offset - b.offset);
+  return scored[0]?.element || null;
 }
 
 export default function useArrowNav(rootRef, {
@@ -61,8 +92,21 @@ export default function useArrowNav(rootRef, {
       }
 
       const target = event.target;
-      if (!(target instanceof HTMLElement) || target.tagName === 'SELECT' ||
-          target.closest('[role="listbox"], [role="option"], .phase5-picker-options, .phase5-copy-list, tr[tabindex]')) {
+      if (!(target instanceof HTMLElement) ||
+          target.closest('[role="listbox"], .phase5-picker-options, .phase5-copy-list')) {
+        return;
+      }
+      if (event.shiftKey &&
+          (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
+          ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      if (target.tagName === 'SELECT') {
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          const next = nearestInDirection(root, target, event.key);
+          if (next) {
+            event.preventDefault();
+            focusElement(next);
+          }
+        }
         return;
       }
 
@@ -74,34 +118,38 @@ export default function useArrowNav(rootRef, {
         if (nextIndex >= 0 && nextIndex < buttons.length) {
           event.preventDefault();
           focusElement(buttons[nextIndex]);
+          return;
         }
-        return;
       }
 
       const isField = target.matches(fieldSelector);
-      if (!isField) return;
-      const fieldRoot = target.closest('form') || root;
-      const fields = [...fieldRoot.querySelectorAll(fieldSelector)].filter(element =>
-        !element.closest('[aria-hidden="true"]'));
-      const index = fields.indexOf(target);
-      if (index < 0) return;
-
-      let direction = 0;
-      if (event.key === 'ArrowDown') direction = 1;
-      if (event.key === 'ArrowUp') direction = -1;
-      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
-          const atBoundary = event.key === 'ArrowRight'
-            ? target.selectionStart === target.value.length && target.selectionEnd === target.value.length
-            : target.selectionStart === 0 && target.selectionEnd === 0;
-          if (atBoundary) direction = event.key === 'ArrowRight' ? 1 : -1;
-        } else {
-          direction = event.key === 'ArrowRight' ? 1 : -1;
+      if (isField && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+        const fieldRoot = target.closest('form') || root;
+        const fields = [...fieldRoot.querySelectorAll(fieldSelector)].filter(element =>
+          !element.closest('[aria-hidden="true"]'));
+        const index = fields.indexOf(target);
+        const next = fields[index + (event.key === 'ArrowDown' ? 1 : -1)];
+        if (next) {
+          event.preventDefault();
+          focusElement(next);
+          return;
         }
       }
 
-      if (direction) {
-        const next = fields[index + direction];
+      if (isField && ['ArrowRight', 'ArrowLeft'].includes(event.key)) {
+        if (target instanceof HTMLInputElement && ['text', 'password', 'search', 'tel', 'url', 'email'].includes(target.type) ||
+            target instanceof HTMLTextAreaElement) {
+          const atBoundary = event.key === 'ArrowRight'
+            ? target.selectionEnd === target.value.length
+            : target.selectionStart === 0;
+          if (!atBoundary) return;
+        }
+      }
+
+      if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+        const currentRow = target.matches(rowSelector) ? target : target.closest(rowSelector);
+        const navigationRoot = target.closest('[role="dialog"]') || root;
+        const next = nearestInDirection(navigationRoot, currentRow || target, event.key);
         if (next) {
           event.preventDefault();
           focusElement(next);
@@ -109,9 +157,13 @@ export default function useArrowNav(rootRef, {
         return;
       }
 
-      if (event.key === 'Enter' && (target instanceof HTMLInputElement ||
+      if (event.key === 'Enter' && isField && (target instanceof HTMLInputElement ||
           target instanceof HTMLTextAreaElement || target.hasAttribute('data-nav-field'))) {
         event.preventDefault();
+        const fieldRoot = target.closest('form') || root;
+        const fields = [...fieldRoot.querySelectorAll(fieldSelector)].filter(element =>
+          !element.closest('[aria-hidden="true"]'));
+        const index = fields.indexOf(target);
         const next = fields[index + 1];
         if (next) {
           focusElement(next);

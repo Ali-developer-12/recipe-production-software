@@ -1,11 +1,15 @@
 import React from 'react';
 
-function cleanDecimalInput(value, maxDecimals) {
+function cleanDecimalInput(value, maxDecimals, allowNegative = false) {
   const normalized = String(value).replace(/,/g, '.');
   let result = '';
   let hasSeparator = false;
   let decimals = 0;
   for (const character of normalized) {
+    if (character === '-' && allowNegative && result === '' && !hasSeparator) {
+      result = '-';
+      continue;
+    }
     if (character >= '0' && character <= '9') {
       if (hasSeparator) {
         if (decimals >= maxDecimals) continue;
@@ -28,7 +32,7 @@ export function normalizeDecimalInput(value) {
 }
 
 const DecimalInput = React.forwardRef(function DecimalInput({
-  value, onChange, onBlur, onKeyDown, maxDecimals = 3, ...props
+  value, onChange, onBlur, onKeyDown, maxDecimals = 3, allowNegative = false, ...props
 }, ref) {
   return <input
     {...props}
@@ -37,7 +41,7 @@ const DecimalInput = React.forwardRef(function DecimalInput({
     inputMode="decimal"
     value={value}
     onChange={event => {
-      const clean = cleanDecimalInput(event.target.value, maxDecimals);
+      const clean = cleanDecimalInput(event.target.value, maxDecimals, allowNegative);
       onChange?.({ ...event, target: { ...event.target, value: clean } });
     }}
     onBlur={event => {

@@ -59,7 +59,7 @@ export function Toolbar({ actions = [], busy = false }) {
         {separator && <span className="toolbar-separator" aria-hidden="true" />}
         <button
           type="button"
-          className={`toolbar-button ${name === 'Save' ? 'primary' : ''} ${name === 'Delete' ? 'danger' : ''} ${typeof action === 'object' && action.changed && name === 'Save' ? 'save-pulse' : ''}`}
+          className={`toolbar-button ${name === 'Print Several…' ? 'toolbar-print-several' : ''} ${name === 'Save' ? 'primary' : ''} ${name === 'Delete' ? 'danger' : ''} ${typeof action === 'object' && action.changed && name === 'Save' ? 'save-pulse' : ''}`}
           title={title}
           aria-label={name}
           disabled={disabled}
@@ -102,6 +102,7 @@ export function FindPopup({
         <input autoFocus value={value} onChange={event => onValue(event.target.value)}
           onFocus={event => event.target.select()}
           onKeyDown={event => {
+            if (event.shiftKey && ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
             if (event.key === 'ArrowDown' && filtered.length) {
               event.preventDefault();
               setSelected(String(filtered[0].id));

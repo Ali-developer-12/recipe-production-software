@@ -29,7 +29,7 @@ async function authorize(base) {
   const { token } = await response.json();
   response = await fetch(base + '/api/unlock', {
     method: 'POST', headers,
-    body: JSON.stringify({ password: 'gsn123' })
+    body: JSON.stringify({ password: '1122' })
   });
   const { token: unlock } = await response.json();
   return { ...headers, Authorization: `Bearer ${token}`, 'X-Unlock': unlock };
@@ -142,7 +142,7 @@ test('production line rate migration is idempotent and leaves existing rates nul
 
   let db = openDb(dbPath);
   assert.equal(db.prepare('SELECT rate FROM production_lines WHERE id=1').get().rate, null);
-  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 2);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 6);
   assert.equal(db.prepare(
     "SELECT COUNT(*) AS count FROM pragma_table_info('production_lines') WHERE name='rate'"
   ).get().count, 1);
@@ -150,7 +150,7 @@ test('production line rate migration is idempotent and leaves existing rates nul
 
   db = openDb(dbPath);
   assert.equal(db.prepare('SELECT rate FROM production_lines WHERE id=1').get().rate, null);
-  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 2);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 6);
   db.close();
 });
 

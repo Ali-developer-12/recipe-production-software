@@ -39,6 +39,9 @@ export function openDb(dbPath) {
     })();
   }
 
+  db.prepare('INSERT OR IGNORE INTO app_settings(key,value) VALUES(?,?)')
+    .run('setup_password_hash', bcrypt.hashSync('1122', 10));
+
   if (!db.prepare('SELECT 1 FROM users LIMIT 1').get()) {
     db.prepare('INSERT INTO users(username,password_hash) VALUES(?,?)').run(
       process.env.ADMIN_USERNAME || 'admin',

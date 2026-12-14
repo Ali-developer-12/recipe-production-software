@@ -39,38 +39,50 @@ test('login succeeds and fails correctly', async t => {
   assert.equal((await bad.json()).error, 'Invalid username or password');
 });
 
-test('JWT is required for items and unlock/change-password work', async t => {
+test('items require login and setup unlock; setup password is separate from login', async t => {
   const { base } = startApp(t);
   const noAuth = await fetch(base + '/api/items');
   assert.equal(noAuth.status, 401);
 
   const login = await post(base, '/api/login', { username: 'admin', password: 'gsn123' });
   const { token } = await login.json();
-  const unlock = await post(base, '/api/unlock', { password: 'gsn123' });
+  const oldGatePassword = await post(base, '/api/unlock', { password: 'gsn123' });
+  assert.equal(oldGatePassword.status, 401);
+  const unlock = await post(base, '/api/unlock', { password: '1122' });
   assert.equal(unlock.status, 200);
-  assert.ok((await unlock.json()).token);
+  const { token: unlockToken } = await unlock.json();
 
   const changed = await post(base, '/api/change-password', {
-    oldPassword: 'gsn123', newPassword: 'newpass', confirmPassword: 'newpass'
+    oldPassword: '1122', newPassword: 'newpass', confirmPassword: 'newpass'
   });
   assert.equal(changed.status, 200);
 
-  const oldLogin = await post(base, '/api/login', { username: 'admin', password: 'gsn123' });
-  assert.equal(oldLogin.status, 401);
-  const newLogin = await post(base, '/api/login', { username: 'admin', password: 'newpass' });
-  assert.equal(newLogin.status, 200);
+  const stillLogin = await post(base, '/api/login', { username: 'admin', password: 'gsn123' });
+  assert.equal(stillLogin.status, 200);
+  const changedSetup = await post(base, '/api/unlock', { password: 'newpass' });
+  assert.equal(changedSetup.status, 200);
 
-  const items = await fetch(base + '/api/items', {
+  const lockedItems = await fetch(base + '/api/items', {
     headers: { Authorization: `Bearer ${token}` }
   });
+  assert.equal(lockedItems.status, 403);
+  const items = await fetch(base + '/api/items', {
+    headers: { Authorization: `Bearer ${token}`, 'X-Unlock': unlockToken }
+  });
   assert.equal(items.status, 200);
+  const productionLookup = await fetch(base + '/api/production/lookup/products', {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  assert.equal(productionLookup.status, 200);
 });
 
 test('item validation rejects empty, duplicates, and negative or excessive price', async t => {
   const { base } = startApp(t);
   const login = await post(base, '/api/login', { username: 'admin', password: 'gsn123' });
   const { token } = await login.json();
-  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+  const unlocked = await post(base, '/api/unlock', { password: '1122' });
+  const { token: unlockToken } = await unlocked.json();
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Unlock': unlockToken };
 
   async function create(body) {
     return fetch(base + '/api/items', { method: 'POST', headers, body: JSON.stringify(body) });
@@ -87,7 +99,9 @@ test('delete is blocked when item is used in a formula', async t => {
   const { base, app } = startApp(t);
   const login = await post(base, '/api/login', { username: 'admin', password: 'gsn123' });
   const { token } = await login.json();
-  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+  const unlocked = await post(base, '/api/unlock', { password: '1122' });
+  const { token: unlockToken } = await unlocked.json();
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Unlock': unlockToken };
   const created = await fetch(base + '/api/items', {
     method: 'POST', headers, body: JSON.stringify({ name: 'Material', code: 'MAT', price: 2 })
   });
@@ -104,7 +118,7 @@ test('delete is blocked when item is used in a formula', async t => {
 
   const deleted = await fetch(base + '/api/items/' + id, {
     method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}` }
+    headers
   });
   assert.equal(deleted.status, 409);
   assert.match((await deleted.json()).error, /used in formula/);
@@ -117,6 +131,6 @@ test('migration runner is safe to execute twice', t => {
   const first = openDb(dbPath);
   first.close();
   const second = openDb(dbPath);
-  assert.equal(second.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 2);
+  assert.equal(second.prepare('SELECT COUNT(*) AS count FROM schema_version').get().count, 6);
   second.close();
 });

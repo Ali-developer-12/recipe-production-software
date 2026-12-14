@@ -25,7 +25,7 @@ async function loginAndUnlock(base) {
   const login = await response.json();
   response = await fetch(base + '/api/unlock', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password: 'gsn123' })
+    body: JSON.stringify({ password: '1122' })
   });
   const unlock = await response.json();
   return { loginToken: login.token, unlockToken: unlock.token };
