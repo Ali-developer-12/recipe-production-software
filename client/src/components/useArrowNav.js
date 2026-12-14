@@ -68,6 +68,11 @@ export default function useArrowNav(rootRef, {
       if (event.defaultPrevented) return;
       const activeDialog = event.target.closest?.('[role="dialog"]');
       if (activeDialog && activeDialog !== root) return;
+      const target = event.target;
+      const keyboardManaged = target instanceof HTMLElement &&
+        target.hasAttribute('data-keyboard-managed');
+      if (keyboardManaged &&
+          ['Escape', 'Enter', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'F4'].includes(event.key)) return;
 
       if (event.key === 'Escape') {
         if (callbacks.current.onEscape) {
@@ -91,11 +96,12 @@ export default function useArrowNav(rootRef, {
         return;
       }
 
-      const target = event.target;
       if (!(target instanceof HTMLElement) ||
           target.closest('[role="listbox"], .phase5-picker-options, .phase5-copy-list')) {
         return;
       }
+      if (keyboardManaged) return;
+      if (event.key === 'Enter' && target.hasAttribute('data-enter-managed')) return;
       if (event.shiftKey &&
           (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
           ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;

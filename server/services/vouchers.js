@@ -22,6 +22,7 @@ export function validateVoucher(db, body) {
     const line = body.lines[index];
     const itemName = String(line.item_name || '').trim();
     if (!itemName) return { error: 'Item name is required' };
+    if (itemName.length > 200) return { error: 'Item name is too long' };
     const qtyText = String(line.qty ?? '').trim();
     if (!qtyText || !/^(?:\d+(?:\.\d{0,3})?|\.\d{1,3})$/.test(qtyText) ||
         !Number.isFinite(Number(qtyText)) || Number(qtyText) <= 0) {
@@ -39,6 +40,7 @@ export function validateVoucher(db, body) {
     const shade = String(line.shade || '').trim();
     const size = String(line.size || '').trim();
     if (shade.length > 30 || size.length > 30) return { error: 'Shade and size must be at most 30 characters' };
+    if (!size && !line.product_id) return { error: 'Size is required' };
     const calculated = calculateVoucherLine(qtyText, rate);
     lines.push({
       product_id: line.product_id ? Number(line.product_id) : null,

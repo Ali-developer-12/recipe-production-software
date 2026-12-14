@@ -4,6 +4,29 @@ import { validateVoucher } from '../services/vouchers.js';
 
 export default function vouchers(db) {
   const router = Router();
+  const insertVoucherLine = db.prepare(`
+    INSERT INTO voucher_lines(voucher_id,product_id,item_name,shade,size,qty,rate,amount,line_order)
+    VALUES(?,?,?,?,?,?,?,?,?)
+  `);
+  const upsertSize = db.prepare(
+    'INSERT INTO voucher_sizes(name) VALUES(?) ON CONFLICT(name) DO NOTHING'
+  );
+  function saveLines(voucherId, lines) {
+    for (const line of lines) {
+      insertVoucherLine.run(
+        voucherId,
+        line.product_id,
+        line.item_name,
+        line.shade,
+        line.size,
+        line.qty,
+        line.rate,
+        line.amount,
+        line.line_order
+      );
+      if (line.size) upsertSize.run(line.size);
+    }
+  }
 
   router.get('/sizes', (_req, res) => {
     const rows = db.prepare(`
@@ -93,23 +116,7 @@ export default function vouchers(db) {
             result.totalAmount,
             new Date().toISOString()
           );
-          const insert = db.prepare(`
-            INSERT INTO voucher_lines(voucher_id,product_id,item_name,shade,size,qty,rate,amount,line_order)
-            VALUES(?,?,?,?,?,?,?,?,?)
-          `);
-          for (const line of result.lines) {
-            insert.run(
-              saved.lastInsertRowid,
-              line.product_id,
-              line.item_name,
-              line.shade,
-              line.size,
-              line.qty,
-              line.rate,
-              line.amount,
-              line.line_order
-            );
-          }
+          saveLines(saved.lastInsertRowid, result.lines);
           return { id: saved.lastInsertRowid, voucher_no: voucherNo };
         } catch (error) {
           if (!String(error.message).includes('UNIQUE')) throw error;
@@ -140,14 +147,7 @@ export default function vouchers(db) {
         id
       );
       db.prepare('DELETE FROM voucher_lines WHERE voucher_id=?').run(id);
-      const insert = db.prepare(`
-        INSERT INTO voucher_lines(voucher_id,product_id,item_name,shade,size,qty,rate,amount,line_order)
-        VALUES(?,?,?,?,?,?,?,?,?)
-      `);
-      for (const line of result.lines) {
-        insert.run(id, line.product_id, line.item_name, line.shade, line.size,
-          line.qty, line.rate, line.amount, line.line_order);
-      }
+      saveLines(id, result.lines);
     })();
     res.json({ ok: true, voucher_no: existing.voucher_no });
   });

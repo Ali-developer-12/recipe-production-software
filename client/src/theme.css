@@ -225,41 +225,56 @@ button:disabled:hover { transform:none; box-shadow:none; }
 .voucher-layout { flex:1 1 auto; min-height:0; min-width:0; display:flex; flex-direction:column; gap:8px; padding-top:8px; overflow:auto; }
 .voucher-block { flex:0 0 auto; border:1px solid #929080; background:#f7f5e8; padding:8px; }
 .voucher-block-caption { display:inline-block; margin:-1px 0 7px; padding:3px 9px; border:1px solid #777; background:white; font-weight:bold; }
-.voucher-header-grid { display:grid; grid-template-columns:180px 180px minmax(280px,1fr); gap:8px 14px; }
+.voucher-header-grid.form-grid { grid-template-columns:minmax(150px,.65fr) minmax(220px,1fr) minmax(260px,1.5fr) minmax(160px,.75fr); gap:8px 14px; }
 .voucher-header-grid label,.voucher-add-grid label { display:grid; grid-template-columns:110px minmax(0,1fr); align-items:center; font-weight:bold; }
-.voucher-header-grid label:last-child { grid-column:1/-1; }
+.voucher-header-grid.form-grid > label { grid-template-columns:minmax(0,1fr); align-items:start; gap:4px; }
+.voucher-header-grid.form-grid > label:last-child { grid-column:auto; }
 .voucher-header-grid input,.voucher-add-grid input { height:34px; width:100%; border:1px solid #555; background:white; padding:5px 8px; }
 .voucher-header-grid input.readonly { background:#c8c8c8; }
 .voucher-header-grid .customer-lookup-button { width:100%; height:34px; }
-.voucher-add-grid { display:grid; grid-template-columns:minmax(210px,1.4fr) minmax(150px,1fr) minmax(120px,.8fr) minmax(12ch,1fr) minmax(12ch,1fr) auto; gap:8px; align-items:end; }
+.voucher-add-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; align-items:end; }
 .voucher-add-grid label { display:grid; gap:4px; }
-.voucher-add-grid .lookup-field-button { min-height:34px; display:flex; justify-content:space-between; align-items:center; border:1px solid #777; background:white; padding:5px 8px; }
+.challan-picker { position:relative; min-width:0; width:100%; }
+.challan-picker > input { min-width:0; }
+.challan-picker-options { position:absolute; top:calc(100% + 2px); left:0; right:0; z-index:12; max-height:240px; overflow:auto; border:1px solid #777; background:white; box-shadow:0 3px 8px rgba(0,0,0,.2); }
+.challan-picker-options button { width:100%; min-height:34px; display:block; border:0; border-bottom:1px solid #ddd; padding:6px 9px; background:white; text-align:left; }
+.challan-picker-options button[aria-selected="true"],.challan-picker-options button:hover { background:#e5e9f4; }
+.challan-picker-empty { display:block; padding:9px; color:#555; font-weight:normal; }
 .voucher-add-actions { display:flex; align-items:center; gap:6px; }
 .voucher-add-actions button { min-height:34px; }
 .voucher-table-wrap { flex:1 1 auto; min-height:180px; }
 .voucher-table th:first-child,.voucher-table td:first-child { width:52px; text-align:center; }
 .voucher-table th:last-child { width:190px; }
 .voucher-table tbody tr.selected td { background:var(--select-blue); color:white; }
+.voucher-summary-table { width:100%; table-layout:fixed; }
+.voucher-summary-table th:first-child { text-align:left; }
+.voucher-summary-table th:nth-child(2) { width:24%; }
+.voucher-summary-table th:last-child { width:20%; }
+.voucher-summary-table td:first-child { overflow-wrap:anywhere; }
+.voucher-summary-table tfoot td { border-top:2px solid #6b6b5a; background:#e9e7d8; }
 .voucher-footer { position:sticky; bottom:0; z-index:3; flex:0 0 42px; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:6px 4px; border-top:1px solid #777; background:var(--khaki); font-weight:bold; }
 .voucher-footer button { min-height:34px; }
-.voucher-print-sheet { width:186mm; min-height:277mm; padding:12mm; font:9pt Arial,sans-serif; }
-.voucher-print-header { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8mm; }
-.voucher-print-header > strong { font-size:16pt; }
-.voucher-print-header > div { display:grid; text-align:right; gap:1mm; }
-.voucher-print-party { display:grid; grid-template-columns:20mm 1fr; margin-bottom:3mm; }
-.voucher-print-party div { display:flex; flex-direction:column; }
-.voucher-print-remarks { margin-bottom:5mm; }
-.voucher-print-table { width:100%; border-collapse:collapse; table-layout:fixed; }
-.voucher-print-table th,.voucher-print-table td { border:.3mm solid #555; padding:1.2mm; line-height:1.15; }
-.voucher-print-table th { background:#ededed; font-size:9pt; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-.voucher-print-table th:first-child,.voucher-print-table td:first-child { width:10mm; text-align:center; }
-.voucher-print-table th:nth-child(5),.voucher-print-table td:nth-child(5) { width:22mm; text-align:right; }
-.voucher-print-table th:nth-child(6),.voucher-print-table td:nth-child(6) { width:22mm; text-align:right; }
-.voucher-print-table th:nth-child(7),.voucher-print-table td:nth-child(7) { width:24mm; text-align:right; }
-.voucher-print-table tbody tr { break-inside:avoid; page-break-inside:avoid; height:7mm; }
-.voucher-print-table tfoot td { font-weight:bold; }
-.voucher-signatures { display:flex; justify-content:space-between; margin-top:12mm; font-size:9pt; }
-.voucher-print-footer { display:flex; justify-content:space-between; margin-top:8mm; font-size:8pt; }
+.challan-print-sheet { width:210mm; min-height:297mm; padding:12mm; color:#000; font:10pt Arial,sans-serif; }
+.challan-print-sheet h1 { margin:0 0 8mm; font:bold 16pt Arial,sans-serif; text-align:center; text-decoration:underline; }
+.challan-details { margin-bottom:6mm; }
+.challan-field { display:grid; grid-template-columns:28mm minmax(0,1fr); align-items:end; gap:3mm; margin-bottom:2mm; min-height:8mm; }
+.challan-number-row { grid-template-columns:28mm minmax(0,1fr) 32mm; }
+.challan-underlined { min-width:0; min-height:7mm; padding:0 1mm 1mm; border-bottom:.25mm solid #111; overflow-wrap:anywhere; }
+.challan-date { text-align:right; text-decoration:underline; }
+.challan-table { width:100%; margin:0 0 6mm; border-collapse:collapse; table-layout:fixed; color:#000; font:10pt Arial,sans-serif; }
+.challan-table col:first-child { width:70%; }
+.challan-table col:nth-child(2) { width:15%; }
+.challan-table col:nth-child(3) { width:15%; }
+.challan-table th,.challan-table td { border:.25mm solid #999; padding:1.6mm 2mm; line-height:1.2; vertical-align:top; }
+.challan-table th { text-align:center; font-weight:bold; }
+.challan-table td:first-child { overflow-wrap:anywhere; }
+.challan-table td:nth-child(2) { text-align:center; }
+.challan-table .challan-quantity { text-align:right; font-variant-numeric:tabular-nums; }
+.challan-table thead { display:table-header-group; }
+.challan-table tbody tr,.challan-table tfoot tr { break-inside:avoid; page-break-inside:avoid; }
+.challan-summary { break-inside:avoid; page-break-inside:avoid; }
+.challan-summary .challan-table { margin-bottom:0; }
+.challan-summary .challan-table tfoot td { border-top:.4mm solid #777; }
 
 .receipt-modal { width:min(520px,94vw); }
 .receipt-form { display:grid; grid-template-columns:1fr; gap:8px; }
@@ -492,6 +507,7 @@ button:disabled:hover { transform:none; box-shadow:none; }
   .print-preview-shell { width:auto; max-width:none; max-height:none; overflow:visible; border:0; background:white; }
   .print-toolbar { display:none; }
   .print-sheet { width:auto; min-height:0; margin:0; padding:0; box-shadow:none; }
+  .print-sheet.challan-print-sheet { padding:2mm; }
 }
 
 @media screen {
@@ -609,7 +625,7 @@ input[inputmode="decimal"] {
 .phase5-form input { max-width:100%; }
 .phase5-list-toolbar > .phase5-search { flex:1 1 220px; min-width:0; }
 .phase5-list-toolbar > button { flex:0 0 auto; }
-.voucher-header-grid { grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); }
+.voucher-header-grid.form-grid { grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); }
 .voucher-header-grid label,.voucher-add-grid label { min-width:0; grid-template-columns:minmax(0,1fr); align-items:start; gap:4px; }
 .voucher-header-grid label:last-child { grid-column:1/-1; }
 .voucher-header-grid label:first-child input,.receipt-form label:first-child input { min-width:calc(10ch + 18px); }
@@ -665,6 +681,7 @@ input[inputmode="decimal"] {
 }
 @media (max-width:1199px) {
   .voucher-add-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .voucher-header-grid.form-grid { grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); }
   .toolbar { gap:5px; }
   .toolbar-button { min-width:42px; width:auto; padding:4px 7px; }
   .toolbar-button > span { display:none; }

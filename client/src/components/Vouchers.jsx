@@ -1,11 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
+import Decimal from 'decimal.js';
 import { api } from '../api.js';
 import { TitleStrip, Toolbar, FindPopup, MessageBox } from './Legacy.jsx';
 import CustomerLookup from './CustomerLookup.jsx';
-import DateInput from './DateInput.jsx';
+import DateInput, { isValidIsoDate } from './DateInput.jsx';
 import DecimalInput from './DecimalInput.jsx';
 import useArrowNav from './useArrowNav.js';
 import { formatMoney } from '../utils.js';
+import { buildChallanSummary } from '../../../shared/challanSummary.js';
+
+const EMPTY_DRAFT = Object.freeze({ item: null, shade: '', size: '', qty: '', rate: '' });
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 function todayIso() {
   const date = new Date();
@@ -19,6 +24,43 @@ function displayDate(iso) {
   return `${day}-${month}-${year}`;
 }
 
+function dateInputIso(value) {
+  const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(String(value || ''));
+  if (!match) return null;
+  const iso = `${match[3]}-${match[2]}-${match[1]}`;
+  return isValidIsoDate(iso) ? iso : null;
+}
+
+function challanDate(iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return iso || '';
+  const [year, month, day] = iso.split('-');
+  return `${day}-${MONTHS[Number(month) - 1]}-${year.slice(-2)}`;
+}
+
+function lineItemName(line) {
+  return line.shade ? `${line.item_name} - ${line.shade}` : line.item_name;
+}
+
+function formatQuantity(value) {
+  return new Decimal(String(value)).toString();
+}
+
+function voucherState(date, customerId, remarks, lines, draft = EMPTY_DRAFT) {
+  return JSON.stringify({
+    voucherDate: date,
+    customer: customerId || null,
+    remarks: remarks || '',
+    lines,
+    draft: {
+      item: draft.item?.name || null,
+      shade: draft.shade || '',
+      size: draft.size || '',
+      qty: draft.qty || '',
+      rate: draft.rate || ''
+    }
+  });
+}
+
 function lineAmount(line) {
   if (line.rate === '' || line.rate == null) return 0;
   const result = Number(line.qty || 0) * Number(line.rate || 0);
@@ -29,11 +71,12 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
   const [voucherList, setVoucherList] = useState([]);
   const [voucher, setVoucher] = useState(null);
   const [voucherDate, setVoucherDate] = useState(todayIso());
+  const [baseline, setBaseline] = useState(() =>
+    voucherState(voucherDate, null, '', [], EMPTY_DRAFT));
   const [voucherNo, setVoucherNo] = useState('');
   const [customer, setCustomer] = useState(null);
   const [remarks, setRemarks] = useState('');
   const [lines, setLines] = useState([]);
-  const [baseline, setBaseline] = useState('');
   const [toast, setToast] = useState('');
   const [message, setMessage] = useState('');
   const [confirmation, setConfirmation] = useState(null);
@@ -41,11 +84,8 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
   const [findRows, setFindRows] = useState([]);
   const [findValue, setFindValue] = useState('%');
   const [printOpen, setPrintOpen] = useState(false);
-  const [productLookupOpen, setProductLookupOpen] = useState(false);
-  const [shadeLookupOpen, setShadeLookupOpen] = useState(false);
-  const [products, setProducts] = useState([]);
-  const [shades, setShades] = useState([]);
   const [sizes, setSizes] = useState([]);
+  const [voucherItems, setVoucherItems] = useState([]);
   const [item, setItem] = useState(null);
   const [shade, setShade] = useState('');
   const [size, setSize] = useState('');
@@ -54,77 +94,76 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
   const [editIndex, setEditIndex] = useState(-1);
   const [selectedLine, setSelectedLine] = useState(-1);
   const screenRef = useRef(null);
+  const customerRef = useRef(null);
+  const remarksRef = useRef(null);
+  const voucherDateRef = useRef(null);
   const itemRef = useRef(null);
   const shadeRef = useRef(null);
   const sizeRef = useRef(null);
   const qtyRef = useRef(null);
   const rateRef = useRef(null);
   const lineRefs = useRef([]);
-  useArrowNav(screenRef, { trapTab: false, onEscape: () => {
-    if (dirty) setConfirmation({
-      type: 'unsaved-new',
-      yes: () => { setConfirmation(null); onClose(); },
-      no: () => setConfirmation(null),
-      cancel: () => setConfirmation(null)
-    });
-    else onClose();
-  } });
+  const actionRefs = useRef(null);
+  const numberRequestRef = useRef(0);
+  useArrowNav(screenRef, { trapTab: false, onEscape: () => requestLeave(onClose) });
 
-  const dirtyState = JSON.stringify({ voucherDate, customer: customer?.id || null, remarks, lines });
-  const dirty = Boolean(voucher ? baseline !== dirtyState : customer || remarks || lines.length);
+  const draft = { item, shade, size, qty, rate };
+  const dirtyState = voucherState(voucherDate, customer?.id, remarks, lines, draft);
+  const dirty = baseline !== dirtyState;
   const hasRates = lines.some(line => line.rate !== '' && line.rate != null);
   const totalAmount = lines.reduce((sum, line) => sum + lineAmount(line), 0);
-  const totalQty = lines.reduce((sum, line) => sum + Number(line.qty || 0), 0);
+  const challanSummary = buildChallanSummary(lines);
+  const totalQty = challanSummary.total;
 
   async function refreshList() {
     setVoucherList(await api('/vouchers'));
   }
 
   async function previewNo(date = voucherDate) {
+    const requestId = ++numberRequestRef.current;
     try {
       const result = await api(`/vouchers/next-no?date=${encodeURIComponent(date)}`);
-      setVoucherNo(result.voucher_no);
-    } catch {
-      setVoucherNo('');
+      if (requestId === numberRequestRef.current) setVoucherNo(result.voucher_no);
+    } catch (error) {
+      if (requestId === numberRequestRef.current) {
+        setVoucherNo('');
+        setMessage(error.message);
+      }
     }
   }
 
   async function loadVoucher(row) {
+    numberRequestRef.current += 1;
     const saved = await api(`/vouchers/${row.id}`);
-    setVoucher(saved);
-    setVoucherDate(saved.voucher_date);
-    setVoucherNo(saved.voucher_no);
-    setCustomer({
+    const savedCustomer = {
       id: saved.customer_id,
       customer_no: saved.customer_no,
       name: saved.customer_name,
       city: saved.customer_city || '',
       phone: saved.customer_phone || ''
-    });
-    setRemarks(saved.remarks || '');
-    setLines(saved.lines.map(line => ({
+    };
+    const savedLines = saved.lines.map(line => ({
       product_id: line.product_id,
       item_name: line.item_name,
       shade: line.shade || '',
       size: line.size || '',
       qty: String(line.qty),
       rate: line.rate == null ? '' : String(line.rate)
-    })));
+    }));
+    setVoucher(saved);
+    setVoucherDate(saved.voucher_date);
+    setVoucherNo(saved.voucher_no);
+    setCustomer(savedCustomer);
+    setRemarks(saved.remarks || '');
+    setLines(savedLines);
+    setItem(null);
+    setShade('');
+    setSize('');
+    setQty('');
+    setRate('');
     setEditIndex(-1);
     setSelectedLine(saved.lines.length ? 0 : -1);
-    setBaseline(JSON.stringify({
-      voucherDate: saved.voucher_date,
-      customer: saved.customer_id,
-      remarks: saved.remarks || '',
-      lines: saved.lines.map(line => ({
-        product_id: line.product_id,
-        item_name: line.item_name,
-        shade: line.shade || '',
-        size: line.size || '',
-        qty: String(line.qty),
-        rate: line.rate == null ? '' : String(line.rate)
-      }))
-    }));
+    setBaseline(voucherState(saved.voucher_date, saved.customer_id, saved.remarks || '', savedLines));
     return saved;
   }
 
@@ -132,53 +171,84 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
     const reset = async () => {
       setConfirmation(null);
       setVoucher(null);
-      setVoucherDate(todayIso());
+      const date = todayIso();
+      setVoucherDate(date);
       setCustomer(null);
       setRemarks('');
       setLines([]);
+      setItem(null);
+      setShade('');
+      setSize('');
+      setQty('');
+      setRate('');
       setEditIndex(-1);
       setSelectedLine(-1);
-      setBaseline('');
-      await previewNo(todayIso());
-      setTimeout(() => document.querySelector('[data-voucher-date]')?.focus(), 0);
+      setBaseline(voucherState(date, null, '', [], EMPTY_DRAFT));
+      await previewNo(date);
+      setTimeout(() => customerRef.current?.focus(), 0);
     };
-    if (dirty) setConfirmation({ type: 'unsaved-new', yes: reset, no: () => setConfirmation(null) });
-    else await reset();
+    requestLeave(reset);
   }
 
   function requestClose() {
-    if (dirty) setConfirmation({
-      type: 'unsaved-new',
-      yes: () => { setConfirmation(null); onClose(); },
-      no: () => setConfirmation(null),
+    requestLeave(onClose);
+  }
+
+  function requestLeave(action) {
+    if (!dirty) {
+      performLeave(action);
+      return;
+    }
+    setConfirmation({
+      type: 'unsaved',
+      yes: async () => {
+        setConfirmation(null);
+        const saved = await saveVoucher();
+        if (saved) performLeave(action);
+      },
+      no: () => {
+        setConfirmation(null);
+        performLeave(action);
+      },
       cancel: () => setConfirmation(null)
     });
-    else onClose();
+  }
+
+  async function performLeave(action) {
+    try {
+      await action();
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+
+  async function refreshSizes() {
+    const rows = await api('/voucher-sizes');
+    setSizes(rows.map(row => row.name));
   }
 
   useEffect(() => {
     refreshList().catch(error => setMessage(error.message));
-    previewNo(todayIso());
     if (initialVoucherId) {
       loadVoucher({ id: initialVoucherId })
         .then(() => { if (initialPrint) setPrintOpen(true); })
         .catch(error => setMessage(error.message));
-    }
-    api('/vouchers/sizes').then(setSizes).catch(() => setSizes([]));
-    api('/vouchers/lookup/products').then(setProducts).catch(() => setProducts([]));
+    } else previewNo(todayIso());
+    refreshSizes().catch(error => setMessage(error.message));
+    api('/voucher-items').then(setVoucherItems).catch(error => setMessage(error.message));
     const handler = event => {
       if (document.activeElement?.closest('.modal-shade')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        saveVoucher();
+        actionRefs.current?.save();
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
         event.preventDefault();
-        newVoucher();
+        actionRefs.current?.new();
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
         event.preventDefault();
-        printVoucher();
+        actionRefs.current?.print();
       }
     };
     window.addEventListener('keydown', handler);
@@ -186,39 +256,22 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
   }, []);
 
   async function openFind() {
-    setFindRows(await api('/vouchers'));
-    setFindValue('%');
-    setFindOpen(true);
-  }
-
-  async function openProductLookup() {
-    setFindRows(products.map(row => ({ id: row.id, name: row.name })));
-    setFindValue('%');
-    setProductLookupOpen(true);
-  }
-
-  async function chooseProduct(row) {
-    setItem(row);
-    setShade('');
-    setProductLookupOpen(false);
     try {
-      const options = await api(`/vouchers/lookup/products/${row.id}/shades`);
-      setShades(options.map(option => ({ id: option.id, name: option.type })));
-      setTimeout(() => {
-        if (options.length) shadeRef.current?.focus();
-        else sizeRef.current?.focus();
-      }, 0);
-    } catch {
-      setShades([]);
-      setTimeout(() => sizeRef.current?.focus(), 0);
+      setFindRows(await api('/vouchers'));
+      setFindValue('%');
+      setFindOpen(true);
+    } catch (error) {
+      setMessage(error.message);
     }
   }
 
-  function openShadeLookup() {
-    if (!item || !shades.length) return;
-    setFindRows(shades);
-    setFindValue('%');
-    setShadeLookupOpen(true);
+  function chooseItem(selected) {
+    setItem(selected);
+    setShade('');
+    setTimeout(() => {
+      if (selected.shades.length) shadeRef.current?.focus();
+      else sizeRef.current?.focus();
+    }, 0);
   }
 
   function clearAddBlock() {
@@ -237,8 +290,17 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
       setMessage('Select an item');
       return;
     }
-    if (shades.length && !shade) {
+    if (item.shades.length && !shade) {
       setMessage('Shade is required for this item');
+      return;
+    }
+    const sizeText = String(size).trim();
+    if (!sizeText) {
+      setMessage('Select a size');
+      return;
+    }
+    if (sizeText.length > 30) {
+      setMessage('Size must be at most 30 characters');
       return;
     }
     const qtyText = String(qty).trim();
@@ -252,10 +314,10 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
       return;
     }
     const nextLine = {
-      product_id: item.id,
+      product_id: item.legacyProductId ?? null,
       item_name: item.name,
       shade,
-      size: String(size).trim(),
+      size: sizeText,
       qty: qtyText,
       rate: rateText
     };
@@ -269,7 +331,11 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
     const line = lines[index];
     if (!line) return;
     setEditIndex(index);
-    setItem({ id: line.product_id, name: line.item_name });
+    const master = voucherItems.find(candidate =>
+      candidate.name.toLocaleLowerCase() === line.item_name.toLocaleLowerCase());
+    setItem(master
+      ? { ...master, legacyProductId: line.product_id }
+      : { id: line.product_id, name: line.item_name, shades: [], legacyProductId: line.product_id });
     setShade(line.shade || '');
     setSize(line.size || '');
     setQty(String(line.qty));
@@ -278,18 +344,27 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
   }
 
   async function saveVoucher() {
+    const enteredDate = dateInputIso(voucherDateRef.current?.value);
+    if (!enteredDate) {
+      setMessage('Enter a valid voucher date');
+      return null;
+    }
+    if (editIndex >= 0 || item || shade || size || qty || rate) {
+      setMessage('Add or cancel the current line before saving');
+      return null;
+    }
     if (!customer) {
       setMessage('Select a customer');
-      return;
+      return null;
     }
     if (!lines.length) {
       setMessage('At least one voucher line is required');
-      return;
+      return null;
     }
     try {
       let saved;
       const payload = {
-        voucher_date: voucherDate,
+        voucher_date: enteredDate,
         customer_id: customer.id,
         remarks,
         lines
@@ -302,11 +377,17 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
         saved = await api(`/vouchers/${saved.id}`);
       }
       await loadVoucher(saved);
-      await refreshList();
+      try {
+        await Promise.all([refreshList(), refreshSizes()]);
+      } catch (error) {
+        setMessage(`Voucher saved, but refresh failed: ${error.message}`);
+      }
       setToast(`Voucher ${saved.voucher_no} saved`);
       setTimeout(() => setToast(''), 2500);
+      return saved;
     } catch (error) {
       setMessage(error.message);
+      return null;
     }
   }
 
@@ -316,14 +397,20 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
       await api(`/vouchers/${voucher.id}`, { method: 'DELETE' });
       setConfirmation(null);
       setVoucher(null);
-      setVoucherDate(todayIso());
+      const date = todayIso();
+      setVoucherDate(date);
       setCustomer(null);
       setRemarks('');
       setLines([]);
+      setItem(null);
+      setShade('');
+      setSize('');
+      setQty('');
+      setRate('');
       setEditIndex(-1);
       setSelectedLine(-1);
-      setBaseline('');
-      await previewNo(todayIso());
+      setBaseline(voucherState(date, null, '', [], EMPTY_DRAFT));
+      await previewNo(date);
       await refreshList();
       setToast('Voucher deleted');
       setTimeout(() => setToast(''), 2500);
@@ -338,29 +425,23 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
     setConfirmation({ type: 'delete', yes: deleteVoucher, no: () => setConfirmation(null) });
   }
 
-  function printVoucher() {
-    if (!voucher?.id) {
-      setConfirmation({
-        type: 'unsaved-print',
-        yes: async () => {
-          setConfirmation(null);
-          await saveVoucher();
-          setPrintOpen(true);
-        },
-        no: () => setConfirmation(null),
-        cancel: () => setConfirmation(null)
-      });
-      return;
+  async function printVoucher() {
+    if (!voucher?.id || dirty) {
+      const saved = await saveVoucher();
+      if (!saved) return;
     }
     setPrintOpen(true);
   }
 
   async function navigateVoucher(index) {
     const row = voucherList[index];
-    if (row) await loadVoucher(row);
+    if (row) requestLeave(() => loadVoucher(row));
   }
 
-  const printLines = lines;
+  actionRefs.current = { save: saveVoucher, new: newVoucher, print: printVoucher };
+  const printLines = [...lines].sort((left, right) =>
+    lineItemName(left).localeCompare(lineItemName(right), undefined, { sensitivity: 'base' }));
+  const displayedVoucherNo = voucher?.voucher_no || voucherNo;
 
   return <main ref={screenRef} className="child-screen phase5-screen vouchers-page">
     <TitleStrip title={`${company} - [Issue Voucher]`} onClose={requestClose} dirty={dirty} />
@@ -379,51 +460,81 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
       <BlockVoucherHeader>
         <div className="voucher-header-grid form-grid">
           <label>Voucher No
-            <input className="readonly" readOnly value={voucherNo} />
-          </label>
-          <label>Date
-            <DateInput data-voucher-date required value={voucherDate} onChange={setVoucherDate} />
+            <input className="readonly" readOnly value={displayedVoucherNo} />
           </label>
           <label>Customer
-            <CustomerLookup value={customer} onChange={setCustomer} />
+            <CustomerLookup inputRef={customerRef} value={customer} onChange={setCustomer} />
           </label>
           <label>Remarks
-            <input value={remarks} onChange={event => setRemarks(event.target.value)} />
+            <input ref={remarksRef} value={remarks} onChange={event => setRemarks(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  itemRef.current?.focus();
+                }
+              }} />
+          </label>
+          <label>Date
+            <DateInput inputRef={voucherDateRef} data-voucher-date required value={voucherDate}
+              onChange={date => {
+                setVoucherDate(date);
+                if (!voucher?.id) previewNo(date);
+              }}
+              onKeyDown={event => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  itemRef.current?.focus();
+                }
+              }} />
           </label>
         </div>
       </BlockVoucherHeader>
       <BlockVoucherHeader title="ADD GOODS">
         <div className="voucher-add-grid">
           <label>Item
-            <button type="button" ref={itemRef} data-nav-field className="lookup-field-button"
-              onClick={openProductLookup} onKeyDown={event => {
-                if (event.key === 'Enter' || event.key === 'F4') {
-                  event.preventDefault();
-                  openProductLookup();
-                }
-              }} title={item?.name || 'Select item'}>
-              <span className="lookup-field-label">{item?.name || 'Select item'}</span><span>...</span></button>
+            <VoucherPicker ref={itemRef} value={item?.name || ''} options={voucherItems}
+              placeholder="Select item" onTyping={() => { setItem(null); setShade(''); }}
+              onSelect={chooseItem} getLabel={option => option.name} />
           </label>
-          <label>Shade
-            <button type="button" ref={shadeRef} data-nav-field className="lookup-field-button"
-              disabled={!shades.length} onClick={openShadeLookup} title={shade || 'Select shade'}>
-              <span className="lookup-field-label">{shade || 'Select shade'}</span><span>...</span></button>
-          </label>
+          {item?.shades.length > 0 && <label>Shade
+            <VoucherPicker ref={shadeRef} value={shade} options={item.shades}
+              placeholder="Select shade" onTyping={() => setShade('')}
+              onSelect={selected => {
+                setShade(selected);
+                setTimeout(() => sizeRef.current?.focus(), 0);
+              }} />
+          </label>}
           <label>Size
-            <input ref={sizeRef} list="voucher-size-options" value={size}
-              onChange={event => setSize(event.target.value)}
-              placeholder="GALLON / BKT / BAG" />
-            <datalist id="voucher-size-options">{sizes.map(option =>
-              <option key={option} value={option} />)}</datalist>
+            <VoucherPicker ref={sizeRef} value={size} options={sizes}
+              placeholder="Select or type size" allowCustom
+              onTyping={setSize}
+              onSelect={selected => {
+                setSize(selected);
+                setTimeout(() => qtyRef.current?.focus(), 0);
+              }} />
           </label>
           <label>Qty
             <DecimalInput ref={qtyRef} maxDecimals={3} value={qty}
-              onChange={event => setQty(event.target.value)} />
+              onChange={event => setQty(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  addLine(event);
+                }
+              }} />
           </label>
           <label>Rate
-            <DecimalInput ref={rateRef} maxDecimals={2} value={rate}
+            <DecimalInput ref={rateRef} data-enter-managed maxDecimals={2} value={rate}
               onChange={event => setRate(event.target.value)}
-              onKeyDown={event => { if (event.key === 'Enter') addLine(event); }} />
+              onKeyDown={event => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                }
+              }} />
           </label>
           <div className="voucher-add-actions">
             <button type="button" className="primary" onClick={addLine}>
@@ -435,7 +546,7 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
       </BlockVoucherHeader>
       <div className="table-wrap phase5-table-wrap voucher-table-wrap">
         <table className="phase5-table voucher-table">
-          <thead><tr><th>Sr</th><th>Item Name</th><th>Shade</th><th>Size</th>
+          <thead><tr><th>Sr</th><th>Item Name</th><th>Size</th>
             <th className="numeric">Qty</th>{hasRates && <><th className="numeric">Rate</th><th className="numeric">Amount</th></>}
             <th>Actions</th></tr></thead>
           <tbody>
@@ -463,8 +574,8 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
                   }
                 }
               }}>
-              <td>{index + 1}</td><td>{line.item_name}</td><td>{line.shade}</td><td>{line.size}</td>
-              <td className="numeric">{Number(line.qty).toFixed(3)}</td>
+              <td>{index + 1}</td><td>{lineItemName(line)}</td><td>{line.size}</td>
+              <td className="numeric">{formatQuantity(line.qty)}</td>
               {hasRates && <><td className="numeric">{line.rate === '' ? '' : formatMoney(line.rate)}</td>
                 <td className="numeric">{line.rate === '' ? '' : formatMoney(lineAmount(line))}</td></>}
               <td className="phase5-actions">
@@ -476,13 +587,26 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
                 })}>🗑 Delete</button>
               </td>
             </tr>)}
-            {!lines.length && <tr><td colSpan={hasRates ? 8 : 6} className="phase5-empty">No goods added.</td></tr>}
+            {!lines.length && <tr><td colSpan={hasRates ? 7 : 5} className="phase5-empty">No goods added.</td></tr>}
           </tbody>
         </table>
       </div>
+      <BlockVoucherHeader title="SUMMARY">
+        <table className="phase5-table voucher-summary-table">
+          <thead><tr><th>Summary</th><th>Size</th><th className="numeric">Quantity</th></tr></thead>
+          <tbody>
+            {challanSummary.rows.map(row => <tr key={`${row.item_name}-${row.size}`}>
+              <td>{row.item_name}</td><td>{row.size}</td><td className="numeric">{row.qty}</td>
+            </tr>)}
+            {!challanSummary.rows.length && <tr><td colSpan="3" className="phase5-empty">No goods added.</td></tr>}
+          </tbody>
+          <tfoot><tr><td colSpan="2"><strong>Total:</strong></td>
+            <td className="numeric"><strong>{totalQty}</strong></td></tr></tfoot>
+        </table>
+      </BlockVoucherHeader>
     </div>
     <footer className="voucher-footer">
-      <span>Lines: {lines.length} · Total Qty: {totalQty.toFixed(3)}</span>
+      <span>Lines: {lines.length} · Total Qty: {totalQty}</span>
       {hasRates && <strong>Total Amount: {formatMoney(totalAmount)}</strong>}
       <button type="button" className="primary" onClick={printVoucher}>Print</button>
     </footer>
@@ -490,35 +614,27 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
       ({ id: row.id, name: `${row.voucher_no} — ${row.customer_name} — ${displayDate(row.voucher_date)}` }))}
       value={findValue} onValue={setFindValue}
       onOk={async id => {
-        setFindOpen(false);
         const row = findRows.find(candidate => String(candidate.id) === String(id));
-        if (row) await loadVoucher(row);
+        if (row) requestLeave(async () => {
+          setFindOpen(false);
+          await loadVoucher(row);
+        });
       }} onCancel={() => setFindOpen(false)} />}
-    {productLookupOpen && <FindPopup title="Item" rows={findRows} value={findValue}
-      onValue={setFindValue} onOk={id => {
-        const row = products.find(candidate => String(candidate.id) === String(id));
-        if (row) chooseProduct(row);
-      }} onCancel={() => setProductLookupOpen(false)} />}
-    {shadeLookupOpen && <FindPopup title="Shade" rows={findRows} value={findValue}
-      onValue={setFindValue} onOk={id => {
-        const row = shades.find(candidate => String(candidate.id) === String(id));
-        if (row) { setShade(row.name); setShadeLookupOpen(false); setTimeout(() => sizeRef.current?.focus(), 0); }
-      }} onCancel={() => setShadeLookupOpen(false)} />}
     {confirmation && <MessageBox message={
       confirmation.type === 'delete' ? 'Delete the selected voucher?' :
       confirmation.type === 'delete-line' ? 'Delete the selected line?' :
-      confirmation.type === 'unsaved-print' ? 'Save this voucher before printing?' :
-      'Unsaved changes. Leave this voucher?'
+      'Save changes before leaving this voucher?'
     } type="question" confirmation onYes={confirmation.yes}
-      onNo={confirmation.no} onCancel={confirmation.cancel} threeChoice={confirmation.type === 'unsaved-print' || confirmation.type === 'unsaved-new'} />}
+      onNo={confirmation.no} onCancel={confirmation.cancel} threeChoice={confirmation.type === 'unsaved'} />}
     {message && <MessageBox message={message} type="warning" close={() => setMessage('')} />}
     {toast && <div className="toast phase5-toast" role="status">{toast}</div>}
-    {printOpen && <VoucherPrintPreview company={company} voucher={{
-      voucher_no: voucherNo,
-      voucher_date: displayDate(voucherDate),
+    {printOpen && <VoucherPrintPreview voucher={{
+      voucher_no: displayedVoucherNo,
+      voucher_date: challanDate(voucherDate),
       customer,
       remarks,
-      lines: printLines
+      lines: printLines,
+      summary: challanSummary
     }} onClose={() => setPrintOpen(false)} />}
   </main>;
 }
@@ -530,51 +646,152 @@ function BlockVoucherHeader({ title, children }) {
   </section>;
 }
 
-function VoucherPrintPreview({ company, voucher, onClose }) {
+function VoucherPrintPreview({ voucher, onClose }) {
   const rootRef = useRef(null);
   useArrowNav(rootRef, { onEscape: onClose, autoFocus: true });
-  const hasRates = voucher.lines.some(line => line.rate !== '' && line.rate != null);
-  const totalAmount = voucher.lines.reduce((sum, line) => sum + lineAmount(line), 0);
-  const totalQty = voucher.lines.reduce((sum, line) => sum + Number(line.qty || 0), 0);
-  const now = new Date();
-  const printed = `${String(now.getDate()).padStart(2, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   return <div className="modal-shade print-modal">
     <section ref={rootRef} className="print-preview-shell" role="dialog"
-      aria-modal="true" aria-label="Print Preview">
-      <div className="print-toolbar"><strong>Print Preview</strong>
+      aria-modal="true" aria-label="Delivery Challan Preview">
+      <div className="print-toolbar"><strong>Delivery Challan Preview</strong>
         <div><button type="button" onClick={() => window.print()}>Print</button>
           <button type="button" onClick={onClose}>Close</button></div>
       </div>
-      <article className="print-sheet voucher-print-sheet">
-        <header className="voucher-print-header">
-          <strong>{company}</strong>
-          <div><b>ISSUE VOUCHER</b><span>Voucher No: {voucher.voucher_no}</span>
-            <span>Date: {voucher.voucher_date}</span></div>
-        </header>
-        <div className="voucher-print-party">
-          <strong>Customer:</strong>
-          <div>{voucher.customer?.name || ''}
-            {voucher.customer?.customer_no ? <span>Customer No: {voucher.customer.customer_no}</span> : null}
-            {(voucher.customer?.city || voucher.customer?.phone) &&
-              <span>{[voucher.customer?.city, voucher.customer?.phone].filter(Boolean).join(' · ')}</span>}
+      <article className="print-sheet challan-print-sheet">
+        <h1>Delivery Challan</h1>
+        <div className="challan-details">
+          <div className="challan-field challan-number-row">
+            <strong>Voucher No.</strong><span className="challan-underlined">{voucher.voucher_no}</span>
+            <span className="challan-date">{voucher.voucher_date}</span>
+          </div>
+          <div className="challan-field">
+            <strong>Customer</strong>
+            <span className="challan-underlined">
+              {voucher.customer?.customer_no ? <>{voucher.customer.customer_no}&nbsp;&nbsp;</> : null}
+              {voucher.customer?.name || ''}
+            </span>
+          </div>
+          <div className="challan-field">
+            <strong>Remarks</strong><span className="challan-underlined">{voucher.remarks || ''}</span>
           </div>
         </div>
-        {voucher.remarks && <div className="voucher-print-remarks">Remarks: {voucher.remarks}</div>}
-        <table className="voucher-print-table">
-          <thead><tr><th>Sr</th><th>Item</th><th>Shade</th><th>Size</th><th>Qty</th>
-            {hasRates && <><th>Rate</th><th>Amount</th></>}</tr></thead>
-          <tbody>{voucher.lines.map((line, index) => <tr key={index}>
-            <td>{index + 1}</td><td>{line.item_name}</td><td>{line.shade}</td><td>{line.size}</td>
-            <td className="numeric">{Number(line.qty).toFixed(3)}</td>
-            {hasRates && <><td className="numeric">{line.rate === '' ? '' : formatMoney(line.rate)}</td>
-              <td className="numeric">{line.rate === '' ? '' : formatMoney(lineAmount(line))}</td></>}
+        <table className="challan-table">
+          <colgroup><col /><col /><col /></colgroup>
+          <thead><tr><th>Item Name</th><th>Size</th><th>Quantity</th></tr></thead>
+          <tbody>{voucher.lines.map((line, index) => <tr key={`${line.item_name}-${index}`}>
+            <td>{lineItemName(line)}</td><td>{line.size}</td><td className="challan-quantity">{formatQuantity(line.qty)}</td>
           </tr>)}</tbody>
-          <tfoot><tr><td colSpan={hasRates ? 5 : 5}><strong>Total items: {voucher.lines.length} · Total qty: {totalQty.toFixed(3)}</strong></td>
-            {hasRates && <td colSpan="2"><strong>Total Amount: {formatMoney(totalAmount)}</strong></td>}</tr></tfoot>
         </table>
-        <div className="voucher-signatures"><span>Issued by: ____________</span><span>Received by: ____________</span></div>
-        <footer className="voucher-print-footer"><span>Printed on {printed}</span><span>Page 1 of 1</span></footer>
+        <section className="challan-summary">
+          <table className="challan-table">
+            <colgroup><col /><col /><col /></colgroup>
+            <thead><tr><th>Summary</th><th>Size</th><th>Quantity</th></tr></thead>
+            <tbody>{voucher.summary.rows.map(row => <tr key={`${row.item_name}-${row.size}`}>
+              <td>{row.item_name}</td><td>{row.size}</td><td className="challan-quantity">{row.qty}</td>
+            </tr>)}</tbody>
+            <tfoot><tr><td colSpan="2"><strong>Total:</strong></td>
+              <td className="challan-quantity"><strong>{voucher.summary.total}</strong></td></tr></tfoot>
+          </table>
+        </section>
       </article>
     </section>
   </div>;
 }
+
+const VoucherPicker = React.forwardRef(function VoucherPicker({
+  value = '', options = [], onSelect, onTyping, getLabel = option => option,
+  placeholder = '', allowCustom = false
+}, ref) {
+  const [query, setQuery] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const labelFor = option => String(getLabel(option) ?? '');
+  const normalizedQuery = String(query ?? '').trim().toLocaleLowerCase();
+  const filtered = options.filter(option =>
+    labelFor(option).toLocaleLowerCase().includes(normalizedQuery));
+
+  function choose(option) {
+    onSelect(option);
+    setQuery(null);
+    setOpen(false);
+    setActive(-1);
+  }
+
+  return <div className="challan-picker">
+    <input ref={ref} data-nav-field data-keyboard-managed role="combobox" aria-expanded={open}
+      aria-autocomplete="list" value={open && query !== null ? query : value}
+      placeholder={placeholder}
+      onFocus={event => {
+        setOpen(true);
+        setQuery(null);
+        setActive(-1);
+        event.currentTarget.select();
+      }}
+      onClick={() => setOpen(true)}
+      onChange={event => {
+        const next = event.target.value;
+        setQuery(next);
+        setOpen(true);
+        setActive(-1);
+        onTyping?.(next);
+      }}
+      onBlur={() => {
+        setOpen(false);
+        setQuery(null);
+      }}
+      onKeyDown={event => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(true);
+          if (filtered.length) {
+            setActive(index => {
+              if (index < 0) return event.key === 'ArrowDown' ? 0 : filtered.length - 1;
+              const offset = event.key === 'ArrowDown' ? 1 : -1;
+              return (index + offset + filtered.length) % filtered.length;
+            });
+          }
+          return;
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(false);
+          setQuery(null);
+          return;
+        }
+        if (event.key === 'F4') {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(true);
+          return;
+        }
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
+          if (allowCustom) {
+            const hasQuery = query !== null;
+            const typed = String(query ?? value).trim();
+            const existing = options.find(option =>
+              labelFor(option).toLocaleLowerCase() === typed.toLocaleLowerCase());
+            if (existing) choose(existing);
+            else if (hasQuery && filtered[active < 0 ? 0 : active]) {
+              choose(filtered[active < 0 ? 0 : active]);
+            } else if (typed) choose(typed);
+            else if (filtered[active < 0 ? 0 : active]) {
+              choose(filtered[active < 0 ? 0 : active]);
+            }
+          } else if (filtered[active < 0 ? 0 : active]) {
+            choose(filtered[active < 0 ? 0 : active]);
+          }
+        }
+      }} />
+    {open && <div className="challan-picker-options" role="listbox">
+      {filtered.map((option, index) => <button type="button" role="option"
+        aria-selected={index === (active < 0 ? 0 : active)} key={`${labelFor(option)}-${index}`}
+        onMouseDown={event => event.preventDefault()}
+        onMouseEnter={() => setActive(index)}
+        onClick={() => choose(option)}>{labelFor(option)}</button>)}
+      {!filtered.length && !allowCustom && <span className="challan-picker-empty">No matches</span>}
+    </div>}
+  </div>;
+});

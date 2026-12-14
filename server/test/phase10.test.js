@@ -30,17 +30,22 @@ async function login(base) {
   return (await response.json()).token;
 }
 
-test('voucher numbering formats month and rolls sequence', t => {
-  assert.equal(formatVoucherNo('22-08-2026'), '2608');
-  assert.equal(formatVoucherNo('2026-08-22'), '2608');
+test('voucher numbering uses year-month prefix and rolls per month', t => {
+  assert.equal(formatVoucherNo('22-08-2026'), '202608');
+  assert.equal(formatVoucherNo('2026-08-22'), '202608');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsn-voucher-no-'));
   const db = openDb(path.join(dir, 'number.sqlite'));
-  assert.equal(formatNextVoucherNo(db, '2026-08-22'), '2608001');
+  assert.equal(formatNextVoucherNo(db, '2026-08-22'), '202608001');
   db.prepare(
     'INSERT INTO vouchers(voucher_no,voucher_date,customer_name,total_amount) VALUES(?,?,?,?)'
-  ).run('2608001', '2026-08-22', 'Test', 0);
-  assert.equal(formatNextVoucherNo(db, '2026-08-22'), '2608002');
-  assert.equal(formatNextVoucherNo(db, '2026-09-22'), '2609001');
+  ).run('2608007', '2026-08-22', 'Legacy', 0);
+  assert.equal(formatNextVoucherNo(db, '2026-08-22'), '202608008');
+  db.prepare(
+    'INSERT INTO vouchers(voucher_no,voucher_date,customer_name,total_amount) VALUES(?,?,?,?)'
+  ).run('202608008', '2026-08-23', 'Current', 0);
+  assert.equal(formatNextVoucherNo(db, '2026-08-22'), '202608009');
+  assert.equal(formatNextVoucherNo(db, '2026-09-22'), '202609001');
+  assert.equal(formatNextVoucherNo(db, '2027-01-01'), '202701001');
   db.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -78,7 +83,7 @@ test('voucher CRUD, snapshots, update, delete and rollback', async t => {
   });
   assert.equal(response.status, 201);
   const created = await response.json();
-  assert.equal(created.voucher_no, '2608001');
+  assert.equal(created.voucher_no, '202608001');
 
   response = await fetch(base + `/api/vouchers/${created.id}`, { headers });
   assert.equal(response.status, 200);
