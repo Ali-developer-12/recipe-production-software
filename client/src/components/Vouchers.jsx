@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Decimal from 'decimal.js';
 import { api } from '../api.js';
 import { TitleStrip, Toolbar, FindPopup, MessageBox } from './Legacy.jsx';
@@ -6,10 +6,9 @@ import CustomerLookup from './CustomerLookup.jsx';
 import DateInput, { isValidIsoDate } from './DateInput.jsx';
 import DecimalInput from './DecimalInput.jsx';
 import useArrowNav from './useArrowNav.js';
-import { formatMoney } from '../utils.js';
 import { buildChallanSummary } from '../../../shared/challanSummary.js';
 
-const EMPTY_DRAFT = Object.freeze({ item: null, shade: '', size: '', qty: '', rate: '' });
+const EMPTY_DRAFT = Object.freeze({ item: null, shade: '', size: '', qty: '' });
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 function todayIso() {
@@ -55,16 +54,9 @@ function voucherState(date, customerId, remarks, lines, draft = EMPTY_DRAFT) {
       item: draft.item?.name || null,
       shade: draft.shade || '',
       size: draft.size || '',
-      qty: draft.qty || '',
-      rate: draft.rate || ''
+      qty: draft.qty || ''
     }
   });
-}
-
-function lineAmount(line) {
-  if (line.rate === '' || line.rate == null) return 0;
-  const result = Number(line.qty || 0) * Number(line.rate || 0);
-  return Number.isFinite(result) ? result : 0;
 }
 
 export default function VouchersPage({ company, initialVoucherId = null, initialPrint = false, onClose }) {
@@ -90,7 +82,6 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
   const [shade, setShade] = useState('');
   const [size, setSize] = useState('');
   const [qty, setQty] = useState('');
-  const [rate, setRate] = useState('');
   const [editIndex, setEditIndex] = useState(-1);
   const [selectedLine, setSelectedLine] = useState(-1);
   const screenRef = useRef(null);
@@ -101,17 +92,14 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
   const shadeRef = useRef(null);
   const sizeRef = useRef(null);
   const qtyRef = useRef(null);
-  const rateRef = useRef(null);
   const lineRefs = useRef([]);
   const actionRefs = useRef(null);
   const numberRequestRef = useRef(0);
   useArrowNav(screenRef, { trapTab: false, onEscape: () => requestLeave(onClose) });
 
-  const draft = { item, shade, size, qty, rate };
+  const draft = { item, shade, size, qty };
   const dirtyState = voucherState(voucherDate, customer?.id, remarks, lines, draft);
   const dirty = baseline !== dirtyState;
-  const hasRates = lines.some(line => line.rate !== '' && line.rate != null);
-  const totalAmount = lines.reduce((sum, line) => sum + lineAmount(line), 0);
   const challanSummary = buildChallanSummary(lines);
   const totalQty = challanSummary.total;
 
@@ -147,8 +135,7 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
       item_name: line.item_name,
       shade: line.shade || '',
       size: line.size || '',
-      qty: String(line.qty),
-      rate: line.rate == null ? '' : String(line.rate)
+      qty: String(line.qty)
     }));
     setVoucher(saved);
     setVoucherDate(saved.voucher_date);
@@ -160,7 +147,6 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
     setShade('');
     setSize('');
     setQty('');
-    setRate('');
     setEditIndex(-1);
     setSelectedLine(saved.lines.length ? 0 : -1);
     setBaseline(voucherState(saved.voucher_date, saved.customer_id, saved.remarks || '', savedLines));
@@ -180,7 +166,6 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
       setShade('');
       setSize('');
       setQty('');
-      setRate('');
       setEditIndex(-1);
       setSelectedLine(-1);
       setBaseline(voucherState(date, null, '', [], EMPTY_DRAFT));
@@ -279,7 +264,6 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
     setShade('');
     setSize('');
     setQty('');
-    setRate('');
     setEditIndex(-1);
     setTimeout(() => itemRef.current?.focus(), 0);
   }
@@ -308,18 +292,12 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
       setMessage('Quantity must be greater than 0 and have at most 3 decimals');
       return;
     }
-    const rateText = String(rate).trim();
-    if (rateText && (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(rateText) || Number(rateText) < 0)) {
-      setMessage('Rate must be non-negative and have at most 2 decimals');
-      return;
-    }
     const nextLine = {
       product_id: item.legacyProductId ?? null,
       item_name: item.name,
       shade,
       size: sizeText,
-      qty: qtyText,
-      rate: rateText
+      qty: qtyText
     };
     setLines(current => editIndex >= 0
       ? current.map((line, index) => index === editIndex ? nextLine : line)
@@ -339,7 +317,6 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
     setShade(line.shade || '');
     setSize(line.size || '');
     setQty(String(line.qty));
-    setRate(line.rate == null ? '' : String(line.rate));
     setTimeout(() => qtyRef.current?.focus(), 0);
   }
 
@@ -349,7 +326,7 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
       setMessage('Enter a valid voucher date');
       return null;
     }
-    if (editIndex >= 0 || item || shade || size || qty || rate) {
+    if (editIndex >= 0 || item || shade || size || qty) {
       setMessage('Add or cancel the current line before saving');
       return null;
     }
@@ -406,7 +383,6 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
       setShade('');
       setSize('');
       setQty('');
-      setRate('');
       setEditIndex(-1);
       setSelectedLine(-1);
       setBaseline(voucherState(date, null, '', [], EMPTY_DRAFT));
@@ -433,11 +409,6 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
     setPrintOpen(true);
   }
 
-  async function navigateVoucher(index) {
-    const row = voucherList[index];
-    if (row) requestLeave(() => loadVoucher(row));
-  }
-
   actionRefs.current = { save: saveVoucher, new: newVoucher, print: printVoucher };
   const printLines = [...lines].sort((left, right) =>
     lineItemName(left).localeCompare(lineItemName(right), undefined, { sensitivity: 'base' }));
@@ -449,10 +420,6 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
       { label: 'New', onClick: newVoucher },
       { label: 'Save', onClick: saveVoucher },
       { label: 'Delete', onClick: requestDelete },
-      { label: 'First', onClick: () => navigateVoucher(0) },
-      { label: 'Prev', onClick: () => navigateVoucher(Math.max(0, voucherList.findIndex(row => row.id === voucher?.id) - 1)) },
-      { label: 'Next', onClick: () => navigateVoucher(Math.min(voucherList.length - 1, voucherList.findIndex(row => row.id === voucher?.id) + 1)) },
-      { label: 'Last', onClick: () => navigateVoucher(voucherList.length - 1) },
       { label: 'Find', onClick: openFind },
       { label: 'Print', onClick: printVoucher }
     ]} />
@@ -526,16 +493,6 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
                 }
               }} />
           </label>
-          <label>Rate
-            <DecimalInput ref={rateRef} data-enter-managed maxDecimals={2} value={rate}
-              onChange={event => setRate(event.target.value)}
-              onKeyDown={event => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  event.stopPropagation();
-                }
-              }} />
-          </label>
           <div className="voucher-add-actions">
             <button type="button" className="primary" onClick={addLine}>
               {editIndex >= 0 ? 'Update' : '+ Add'}
@@ -547,8 +504,7 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
       <div className="table-wrap phase5-table-wrap voucher-table-wrap">
         <table className="phase5-table voucher-table">
           <thead><tr><th>Sr</th><th>Item Name</th><th>Size</th>
-            <th className="numeric">Qty</th>{hasRates && <><th className="numeric">Rate</th><th className="numeric">Amount</th></>}
-            <th>Actions</th></tr></thead>
+            <th className="numeric">Qty</th><th>Actions</th></tr></thead>
           <tbody>
             {lines.map((line, index) => <tr key={`${line.product_id}-${index}`}
               ref={element => { lineRefs.current[index] = element; }}
@@ -576,8 +532,6 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
               }}>
               <td>{index + 1}</td><td>{lineItemName(line)}</td><td>{line.size}</td>
               <td className="numeric">{formatQuantity(line.qty)}</td>
-              {hasRates && <><td className="numeric">{line.rate === '' ? '' : formatMoney(line.rate)}</td>
-                <td className="numeric">{line.rate === '' ? '' : formatMoney(lineAmount(line))}</td></>}
               <td className="phase5-actions">
                 <button type="button" className="secondary" onClick={() => editLine(index)}>✎ Edit</button>
                 <button type="button" className="danger-outline" onClick={() => setConfirmation({
@@ -587,7 +541,7 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
                 })}>🗑 Delete</button>
               </td>
             </tr>)}
-            {!lines.length && <tr><td colSpan={hasRates ? 7 : 5} className="phase5-empty">No goods added.</td></tr>}
+            {!lines.length && <tr><td colSpan="5" className="phase5-empty">No goods added.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -595,8 +549,8 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
         <table className="phase5-table voucher-summary-table">
           <thead><tr><th>Summary</th><th>Size</th><th className="numeric">Quantity</th></tr></thead>
           <tbody>
-            {challanSummary.rows.map(row => <tr key={`${row.item_name}-${row.size}`}>
-              <td>{row.item_name}</td><td>{row.size}</td><td className="numeric">{row.qty}</td>
+            {challanSummary.rows.map(row => <tr key={`${row.item_name}-${row.shade}-${row.size}`}>
+              <td>{lineItemName(row)}</td><td>{row.size}</td><td className="numeric">{row.qty}</td>
             </tr>)}
             {!challanSummary.rows.length && <tr><td colSpan="3" className="phase5-empty">No goods added.</td></tr>}
           </tbody>
@@ -607,7 +561,6 @@ export default function VouchersPage({ company, initialVoucherId = null, initial
     </div>
     <footer className="voucher-footer">
       <span>Lines: {lines.length} · Total Qty: {totalQty}</span>
-      {hasRates && <strong>Total Amount: {formatMoney(totalAmount)}</strong>}
       <button type="button" className="primary" onClick={printVoucher}>Print</button>
     </footer>
     {findOpen && <FindPopup title="Voucher" rows={findRows.map(row =>
@@ -648,15 +601,120 @@ function BlockVoucherHeader({ title, children }) {
 
 function VoucherPrintPreview({ voucher, onClose }) {
   const rootRef = useRef(null);
+  const viewportRef = useRef(null);
+  const firstPageRef = useRef(null);
+  const measureRef = useRef(null);
+  const [scale, setScale] = useState({ factor: 1, width: null, height: null });
+  const [pages, setPages] = useState([
+    { lines: voucher.lines, showHeader: true, showSummary: true }
+  ]);
   useArrowNav(rootRef, { onEscape: onClose, autoFocus: true });
-  return <div className="modal-shade print-modal">
-    <section ref={rootRef} className="print-preview-shell" role="dialog"
-      aria-modal="true" aria-label="Delivery Challan Preview">
-      <div className="print-toolbar"><strong>Delivery Challan Preview</strong>
-        <div><button type="button" onClick={() => window.print()}>Print</button>
+
+  useLayoutEffect(() => {
+    const measurePage = measureRef.current;
+    if (!measurePage) return;
+    const content = measurePage.querySelector('.challan-page-content');
+    const header = measurePage.querySelector('.challan-header');
+    const itemTable = measurePage.querySelector('.challan-items-table');
+    const itemHead = itemTable?.querySelector('thead');
+    const itemRows = [...(itemTable?.querySelectorAll('tbody tr') || [])];
+    const summary = measurePage.querySelector('.challan-summary');
+    if (!content || !itemTable || !itemHead || !summary) return;
+
+    const contentHeight = content.clientHeight;
+    const headerHeight = header.getBoundingClientRect().height;
+    const headHeight = itemHead.getBoundingClientRect().height;
+    const rowHeights = itemRows.map(row => row.getBoundingClientRect().height);
+    const tableStyle = window.getComputedStyle(itemTable);
+    const tableSpacing = parseFloat(tableStyle.marginTop) + parseFloat(tableStyle.marginBottom);
+    const summaryHeight = summary.getBoundingClientRect().height +
+      parseFloat(window.getComputedStyle(summary).marginTop);
+    const pageGroups = [{ lines: [], showHeader: true, showSummary: false }];
+    let pageIndex = 0;
+    let rowHeightOnPage = 0;
+
+    rowHeights.forEach((rowHeight, index) => {
+      const current = pageGroups[pageIndex];
+      const overhead = (current.showHeader ? headerHeight : 0) + headHeight + tableSpacing;
+      const available = contentHeight - overhead;
+      if (current.lines.length && rowHeightOnPage + rowHeight > available) {
+        pageGroups.push({ lines: [], showHeader: false, showSummary: false });
+        pageIndex += 1;
+        rowHeightOnPage = 0;
+      }
+      pageGroups[pageIndex].lines.push(voucher.lines[index]);
+      rowHeightOnPage += rowHeight;
+    });
+
+    const lastPage = pageGroups[pageIndex];
+    const lastOverhead = (lastPage.showHeader ? headerHeight : 0) +
+      (lastPage.lines.length ? headHeight + tableSpacing : 0);
+    if (rowHeightOnPage + summaryHeight > contentHeight - lastOverhead) {
+      pageGroups.push({ lines: [], showHeader: false, showSummary: true });
+    } else {
+      lastPage.showSummary = true;
+    }
+    setPages(pageGroups);
+  }, [voucher]);
+
+  useLayoutEffect(() => {
+    const updateScale = () => {
+      const viewport = viewportRef.current;
+      const page = firstPageRef.current;
+      if (!viewport || !page) return;
+      const factor = Math.min(1, Math.max(0.1, (viewport.clientWidth - 24) / page.offsetWidth));
+      setScale({
+        factor,
+        width: page.offsetWidth * factor,
+        height: page.offsetHeight * factor
+      });
+    };
+    updateScale();
+    const observer = new ResizeObserver(updateScale);
+    if (viewportRef.current) observer.observe(viewportRef.current);
+    return () => observer.disconnect();
+  }, []);
+
+  return <div className="modal-shade print-modal challan-print-modal">
+    <section ref={rootRef} className="print-preview-shell challan-preview-shell" role="dialog"
+      aria-modal="true" aria-label="Delivery Challan Preview" onKeyDown={event => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+          event.preventDefault();
+          window.print();
+        } else if (event.key === 'Enter' && event.target.tagName !== 'BUTTON') {
+          event.preventDefault();
+          window.print();
+        }
+      }}>
+      <div className="print-toolbar challan-preview-toolbar"><strong>Delivery Challan Preview</strong>
+        <div><button type="button" className="primary" data-autofocus onClick={() => window.print()}>Print</button>
           <button type="button" onClick={onClose}>Close</button></div>
       </div>
-      <article className="print-sheet challan-print-sheet">
+      <div className="challan-preview-viewport" ref={viewportRef}>
+        <div className="challan-preview-pages">
+          {pages.map((page, index) => <div key={index}
+            className="challan-page-stage" style={{
+              '--challan-scale': scale.factor,
+              width: scale.width ? `${scale.width}px` : undefined,
+              height: scale.height ? `${scale.height}px` : undefined
+            }}>
+            <ChallanPageContent ref={index === 0 ? firstPageRef : null}
+              voucher={voucher} page={page} />
+          </div>)}
+        </div>
+      </div>
+      <div className="challan-measure" aria-hidden="true">
+        <ChallanPageContent ref={measureRef} voucher={voucher}
+          page={{ lines: voucher.lines, showHeader: true, showSummary: true }} />
+      </div>
+    </section>
+  </div>;
+}
+
+const ChallanPageContent = React.forwardRef(function ChallanPageContent({ voucher, page }, ref) {
+  return <article ref={ref} className="challan-print-sheet">
+    <div className="challan-page-content">
+      {page.showHeader && <header className="challan-header">
         <h1>Delivery Challan</h1>
         <div className="challan-details">
           <div className="challan-field challan-number-row">
@@ -674,28 +732,28 @@ function VoucherPrintPreview({ voucher, onClose }) {
             <strong>Remarks</strong><span className="challan-underlined">{voucher.remarks || ''}</span>
           </div>
         </div>
+      </header>}
+      {!!page.lines.length && <table className="challan-table challan-items-table">
+        <colgroup><col /><col /><col /></colgroup>
+        <thead><tr><th>Item Name</th><th>Size</th><th>Quantity</th></tr></thead>
+        <tbody>{page.lines.map((line, index) => <tr key={`${line.item_name}-${line.shade}-${index}`}>
+          <td>{lineItemName(line)}</td><td>{line.size}</td><td className="challan-quantity">{formatQuantity(line.qty)}</td>
+        </tr>)}</tbody>
+      </table>}
+      {page.showSummary && <section className="challan-summary">
         <table className="challan-table">
           <colgroup><col /><col /><col /></colgroup>
-          <thead><tr><th>Item Name</th><th>Size</th><th>Quantity</th></tr></thead>
-          <tbody>{voucher.lines.map((line, index) => <tr key={`${line.item_name}-${index}`}>
-            <td>{lineItemName(line)}</td><td>{line.size}</td><td className="challan-quantity">{formatQuantity(line.qty)}</td>
+          <thead><tr><th>Summary</th><th>Size</th><th>Quantity</th></tr></thead>
+          <tbody>{voucher.summary.rows.map(row => <tr key={`${row.item_name}-${row.shade}-${row.size}`}>
+            <td>{lineItemName(row)}</td><td>{row.size}</td><td className="challan-quantity">{row.qty}</td>
           </tr>)}</tbody>
+          <tfoot><tr><td colSpan="2"><strong>Total:</strong></td>
+            <td className="challan-quantity"><strong>{voucher.summary.total}</strong></td></tr></tfoot>
         </table>
-        <section className="challan-summary">
-          <table className="challan-table">
-            <colgroup><col /><col /><col /></colgroup>
-            <thead><tr><th>Summary</th><th>Size</th><th>Quantity</th></tr></thead>
-            <tbody>{voucher.summary.rows.map(row => <tr key={`${row.item_name}-${row.size}`}>
-              <td>{row.item_name}</td><td>{row.size}</td><td className="challan-quantity">{row.qty}</td>
-            </tr>)}</tbody>
-            <tfoot><tr><td colSpan="2"><strong>Total:</strong></td>
-              <td className="challan-quantity"><strong>{voucher.summary.total}</strong></td></tr></tfoot>
-          </table>
-        </section>
-      </article>
-    </section>
-  </div>;
-}
+      </section>}
+    </div>
+  </article>;
+});
 
 const VoucherPicker = React.forwardRef(function VoucherPicker({
   value = '', options = [], onSelect, onTyping, getLabel = option => option,

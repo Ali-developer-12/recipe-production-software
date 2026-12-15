@@ -5,10 +5,6 @@ const iconPaths = {
   New: <><path d="M12 5v14M5 12h14" /></>,
   Save: <><path d="M5 4h12l3 3v13H4V4z" /><path d="M8 4v6h8V4M8 20v-7h8v7" /></>,
   Delete: <><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></>,
-  First: <><path d="M5 5v14M19 6l-7 6 7 6z" /></>,
-  Prev: <path d="m16 5-7 7 7 7z" />,
-  Next: <path d="m8 5 7 7-7 7z" />,
-  Last: <><path d="M19 5v14M5 6l7 6-7 6z" /></>,
   Find: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></>,
   Print: <><path d="M6 8V3h12v5M6 17H4V9h16v8h-2" /><path d="M6 14h12v7H6zM17 11h1" /></>
 };
@@ -18,10 +14,6 @@ const actionNames = {
   New: 'New',
   Save: 'Save',
   Delete: 'Delete',
-  First: 'First',
-  Prev: 'Prev',
-  Next: 'Next',
-  Last: 'Last',
   Find: 'Find',
   Print: 'Print'
 };
@@ -50,7 +42,7 @@ export function Toolbar({ actions = [], busy = false }) {
       const sourceName = typeof action === 'string' ? action : action.label;
       const name = actionNames[sourceName] || sourceName;
       const group = ['New', 'Save', 'Delete'].includes(name) ? 'edit'
-        : ['First', 'Prev', 'Next', 'Last'].includes(name) ? 'navigation' : 'other';
+        : 'other';
       const separator = priorGroup && priorGroup !== group;
       priorGroup = group;
       const title = `${name}${shortcuts[name] ? ` (${shortcuts[name]})` : ''}`;

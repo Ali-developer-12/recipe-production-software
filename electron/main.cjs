@@ -110,8 +110,8 @@ async function startDesktopApp() {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
-    minWidth: 1100,
-    minHeight: 680,
+    minWidth: 1024,
+    minHeight: 600,
     show: false,
     title: 'GSN Paint',
     backgroundColor: '#E9E0C6',

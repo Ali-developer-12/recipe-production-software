@@ -5,7 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { createApp } from '../app.js';
 import { openDb } from '../db.js';
-import { parseOpeningBalance, deleteCustomer } from '../services/customers.js';
+import { deleteCustomer } from '../services/customers.js';
 
 function setup(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsn-phase9-'));
@@ -28,17 +28,8 @@ async function login(base) {
   return (await response.json()).token;
 }
 
-test('customer opening balance parser accepts signed 2-decimal values', () => {
-  assert.equal(parseOpeningBalance('5000'), 5000);
-  assert.equal(parseOpeningBalance('-1200.50'), -1200.5);
-  assert.equal(parseOpeningBalance('+125.25'), 125.25);
-  assert.equal(parseOpeningBalance(''), 0);
-  assert.equal(parseOpeningBalance('1.234'), null);
-  assert.equal(parseOpeningBalance('NaN'), null);
-});
-
 test('customer CRUD, unique names, search, and lookup work', async t => {
-  const { base } = setup(t);
+  const { base, db } = setup(t);
   const token = await login(base);
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 
@@ -46,23 +37,20 @@ test('customer CRUD, unique names, search, and lookup work', async t => {
     method: 'POST', headers,
     body: JSON.stringify({
       name: 'ABDULLAH TRADERS ADYALA ROAD – RWP',
-      city: 'RAWALPINDI',
-      phone: '+92-300-0000000',
-      address: 'Adyala Road',
-      opening_balance: '5000.00'
+      contact_name: 'Abdullah',
+      phone: '+92-300-0000000'
     })
   });
   assert.equal(response.status, 201);
   const customer = await response.json();
+  assert.equal(db.prepare('SELECT opening_balance FROM customers WHERE id=?').get(customer.id).opening_balance, 0);
 
   response = await fetch(base + '/api/customers', {
     method: 'POST', headers,
     body: JSON.stringify({
       name: 'abdullah traders adyala road – rwp',
-      city: 'Rawalpindi',
-      phone: '',
-      address: '',
-      opening_balance: '0'
+      contact_name: '',
+      phone: ''
     })
   });
   assert.equal(response.status, 409);
@@ -72,10 +60,8 @@ test('customer CRUD, unique names, search, and lookup work', async t => {
     method: 'POST', headers,
     body: JSON.stringify({
       name: 'AL-ASIM PAINT STORE D-12 – ISLAMABAD',
-      city: 'Islamabad',
-      phone: '0300-1111111',
-      address: 'D-12',
-      opening_balance: '-1200'
+      contact_name: 'Asim',
+      phone: '0300-1111111'
     })
   });
   assert.equal(response.status, 201);
@@ -92,17 +78,17 @@ test('customer CRUD, unique names, search, and lookup work', async t => {
   assert.deepEqual(Object.keys(lookup[0]).sort(),
     ['contact_name', 'customer_no', 'id', 'name', 'phone']);
 
+  db.prepare('UPDATE customers SET opening_balance=? WHERE id=?').run(5000, customer.id);
   response = await fetch(base + `/api/customers/${customer.id}`, {
     method: 'PUT', headers,
     body: JSON.stringify({
       name: 'ABDULLAH TRADERS',
-      city: 'RWP',
+      contact_name: 'Abdullah',
       phone: '0300-0000000',
-      address: 'Adyala Road',
-      opening_balance: '-12.34'
     })
   });
   assert.equal(response.status, 200);
+  assert.equal(db.prepare('SELECT opening_balance FROM customers WHERE id=?').get(customer.id).opening_balance, 5000);
 
   response = await fetch(base + `/api/customers/${customer.id}`, {
     method: 'DELETE', headers

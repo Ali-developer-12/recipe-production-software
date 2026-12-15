@@ -61,7 +61,7 @@ export default function vouchers(db) {
     const customerId = req.query.customer_id ? Number(req.query.customer_id) : null;
     const search = String(req.query.search || '').trim();
     let sql = `
-      SELECT v.id,v.voucher_no,v.voucher_date,v.customer_name,v.total_amount,
+      SELECT v.id,v.voucher_no,v.voucher_date,v.customer_name,
              COUNT(l.id) AS line_count
       FROM vouchers v
       LEFT JOIN voucher_lines l ON l.voucher_id=v.id

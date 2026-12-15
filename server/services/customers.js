@@ -2,15 +2,6 @@ export function collapseSpaces(value) {
   return String(value ?? '').trim().replace(/\s+/g, ' ');
 }
 
-export function parseOpeningBalance(value) {
-  const text = String(value ?? '').trim();
-  if (text === '') return 0;
-  if (!/^[-+]?(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(text)) return null;
-  const number = Number(text);
-  if (!Number.isFinite(number)) return null;
-  return number;
-}
-
 export function deleteCustomer(db, id) {
   const row = db.prepare('SELECT id FROM customers WHERE id=?').get(id);
   if (!row) return { status: 404, error: 'Customer not found' };

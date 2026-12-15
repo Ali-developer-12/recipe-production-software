@@ -1,17 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { TitleStrip } from './Legacy.jsx';
-import DecimalInput from './DecimalInput.jsx';
 import useArrowNav from './useArrowNav.js';
-import { formatBalance } from '../utils.js';
 
 function CustomerModal({ initial, onSave, onClose }) {
   const [form, setForm] = useState({
     customer_no: initial?.customer_no || '',
     name: initial?.name || '',
     contact_name: initial?.contact_name || '',
-    phone: initial?.phone || '',
-    opening_balance: initial?.opening_balance == null ? '0' : String(initial.opening_balance)
+    phone: initial?.phone || ''
   });
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
@@ -27,10 +24,6 @@ function CustomerModal({ initial, onSave, onClose }) {
     event?.preventDefault();
     const nextErrors = {};
     if (!form.name.trim()) nextErrors.name = 'Name is required';
-    if (!/^[-+]?(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(form.opening_balance.trim()) &&
-        form.opening_balance.trim() !== '') {
-      nextErrors.opening_balance = 'Opening balance must have at most 2 decimals';
-    }
     if (form.phone && !/^[0-9 +\-]+$/.test(form.phone)) {
       nextErrors.phone = 'Phone may contain only digits, spaces, + and -';
     }
@@ -42,7 +35,7 @@ function CustomerModal({ initial, onSave, onClose }) {
     try {
       await onSave(form, addAnother);
       if (addAnother && !initial?.id) {
-        setForm({ customer_no: '', name: '', contact_name: '', phone: '', opening_balance: '0' });
+        setForm({ customer_no: '', name: '', contact_name: '', phone: '' });
         requestAnimationFrame(() => rootRef.current?.querySelector('[data-autofocus]')?.focus());
       }
     } catch (error) {
@@ -68,15 +61,6 @@ function CustomerModal({ initial, onSave, onClose }) {
           onChange={event => setField('contact_name', event.target.value)} /></label>
         <label>Phone Number<input value={form.phone} onChange={event => setField('phone', event.target.value)} /></label>
         {errors.phone && <div className="inline-error" role="alert">{errors.phone}</div>}
-        <label>Opening Balance
-          <DecimalInput allowNegative maxDecimals={2} value={form.opening_balance}
-            onChange={event => setField('opening_balance', event.target.value)}
-            onKeyDown={event => {
-              if (event.key === 'Enter') submit(event);
-            }} />
-        </label>
-        <small className="customer-balance-hint">+ = customer owes us · − = advance paid by customer</small>
-        {errors.opening_balance && <div className="inline-error" role="alert">{errors.opening_balance}</div>}
         {errors.general && <div className="inline-error" role="alert">{errors.general}</div>}
       </form>
       <div className="phase5-modal-actions">
@@ -130,7 +114,6 @@ function CustomerDetails({ customer, onClose, onOpenVoucher }) {
           <div><dt>Shop Name</dt><dd>{details.customer.name}</dd></div>
           <div><dt>Customer Name</dt><dd>{details.customer.contact_name}</dd></div>
           <div><dt>Phone Number</dt><dd>{details.customer.phone}</dd></div>
-          <div><dt>Opening Balance</dt><dd>{formatBalance(details.customer.opening_balance)}</dd></div>
         </dl>
         <div className="table-wrap phase5-table-wrap">
           <table className="phase5-table customer-vouchers-table">
@@ -272,7 +255,7 @@ export default function CustomersPage({ company, onClose, onOpenVoucher }) {
     <div className="table-wrap phase5-table-wrap">
       <table className="phase5-table customers-table">
         <thead><tr><th>Sr</th><th>Customer No</th><th>Shop Name</th><th>Customer Name</th>
-          <th>Phone</th><th className="numeric">Opening Balance</th><th>Actions</th></tr></thead>
+          <th>Phone</th><th>Actions</th></tr></thead>
         <tbody>
           {customers.map((row, index) => <tr key={row.id}
             ref={element => { rowRefs.current[row.id] = element; }}
@@ -302,7 +285,6 @@ export default function CustomersPage({ company, onClose, onOpenVoucher }) {
             }}>
             <td>{index + 1}</td><td>{row.customer_no}</td>
             <td title={row.name}>{row.name}</td><td title={row.contact_name}>{row.contact_name}</td><td>{row.phone}</td>
-            <td className="numeric">{formatBalance(row.opening_balance)}</td>
             <td className="phase5-actions">
               <button type="button" className="secondary" onClick={() => setViewCustomer(row)}
                 aria-label={`View ${row.name}`} title="View">👁 View</button>
@@ -312,7 +294,7 @@ export default function CustomersPage({ company, onClose, onOpenVoucher }) {
                 aria-label={`Delete ${row.name}`}>🗑 Delete</button>
             </td>
           </tr>)}
-          {!customers.length && <tr><td colSpan="7" className="phase5-empty">
+          {!customers.length && <tr><td colSpan="6" className="phase5-empty">
             {query ? 'No customers match your search.' : 'No customers yet — click + Add Customer.'}
           </td></tr>}
         </tbody>

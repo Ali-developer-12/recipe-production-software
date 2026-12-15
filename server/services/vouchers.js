@@ -1,8 +1,3 @@
-import Decimal from 'decimal.js';
-import { calculateVoucherLine, calculateVoucherTotal } from '../lib/voucherCalc.js';
-
-Decimal.set({ precision: 40, rounding: Decimal.ROUND_HALF_UP });
-
 function validDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
   const [year, month, day] = value.split('-').map(Number);
@@ -28,28 +23,18 @@ export function validateVoucher(db, body) {
         !Number.isFinite(Number(qtyText)) || Number(qtyText) <= 0) {
       return { error: 'Quantity must be greater than 0 and have at most 3 decimals' };
     }
-    let rate = null;
-    if (String(line.rate ?? '').trim() !== '') {
-      const rateText = String(line.rate).trim();
-      if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(rateText) ||
-          !Number.isFinite(Number(rateText)) || Number(rateText) < 0) {
-        return { error: 'Rate must be non-negative and have at most 2 decimals' };
-      }
-      rate = Number(rateText);
-    }
     const shade = String(line.shade || '').trim();
     const size = String(line.size || '').trim();
     if (shade.length > 30 || size.length > 30) return { error: 'Shade and size must be at most 30 characters' };
     if (!size && !line.product_id) return { error: 'Size is required' };
-    const calculated = calculateVoucherLine(qtyText, rate);
     lines.push({
       product_id: line.product_id ? Number(line.product_id) : null,
       item_name: itemName,
       shade,
       size,
       qty: Number(qtyText),
-      rate: calculated.rate,
-      amount: calculated.amount,
+      rate: null,
+      amount: 0,
       line_order: index + 1
     });
   }
@@ -58,6 +43,6 @@ export function validateVoucher(db, body) {
     voucherDate: String(body.voucher_date),
     remarks: String(body.remarks || '').trim(),
     lines,
-    totalAmount: calculateVoucherTotal(lines)
+    totalAmount: 0
   };
 }

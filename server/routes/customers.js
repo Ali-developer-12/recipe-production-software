@@ -1,19 +1,9 @@
 import { Router } from 'express';
 import Decimal from 'decimal.js';
-import { collapseSpaces, parseOpeningBalance, deleteCustomer } from '../services/customers.js';
-import { customerBalance } from '../lib/balance.js';
+import { collapseSpaces, deleteCustomer } from '../services/customers.js';
 
 export default function customers(db) {
   const router = Router();
-
-  router.get('/:id/balance', (req, res) => {
-    const balance = customerBalance(db, Number(req.params.id));
-    if (balance === null) return res.status(404).json({ error: 'Customer not found' });
-    res.json({
-      balance,
-      side: balance > 0 ? 'Dr' : balance < 0 ? 'Cr' : ''
-    });
-  });
 
   router.get('/lookup', (req, res) => {
     const search = collapseSpaces(req.query.search);
@@ -35,7 +25,7 @@ export default function customers(db) {
     const search = collapseSpaces(req.query.search);
     const pattern = `%${search}%`;
     const rows = db.prepare(`
-      SELECT id,customer_no,name,contact_name,phone,opening_balance
+      SELECT id,customer_no,name,contact_name,phone
       FROM customers
       WHERE CAST(customer_no AS TEXT) LIKE ? COLLATE NOCASE
          OR name LIKE ? COLLATE NOCASE
@@ -49,7 +39,7 @@ export default function customers(db) {
   router.get('/:id/vouchers', (req, res) => {
     const id = Number(req.params.id);
     const customer = db.prepare(`
-      SELECT id,customer_no,name,contact_name,phone,opening_balance
+      SELECT id,customer_no,name,contact_name,phone
       FROM customers WHERE id=?
     `).get(id);
     if (!customer) return res.status(404).json({ error: 'Customer not found' });
@@ -84,18 +74,13 @@ export default function customers(db) {
     if (phone && !/^[0-9 +\-]+$/.test(phone)) {
       return { status: 400, error: 'Phone may contain only digits, spaces, + and -' };
     }
-    const openingBalance = parseOpeningBalance(body.opening_balance);
-    if (openingBalance === null) {
-      return { status: 400, error: 'Opening balance must have at most 2 decimals' };
-    }
     if (db.prepare('SELECT id FROM customers WHERE name=? COLLATE NOCASE AND id<>?').get(name, id)) {
       return { status: 409, error: 'Customer already exists' };
     }
     return { status: 200, value: {
       name,
       contact_name: contactName,
-      phone,
-      opening_balance: openingBalance
+      phone
     } };
   }
 
@@ -113,8 +98,8 @@ export default function customers(db) {
       `).run(customerNo + 1);
       const result = db.prepare(`
         INSERT INTO customers(customer_no,name,contact_name,phone,opening_balance)
-        VALUES(?,?,?,?,?)
-      `).run(customerNo, value.name, value.contact_name, value.phone, value.opening_balance);
+        VALUES(?,?,?,?,0)
+      `).run(customerNo, value.name, value.contact_name, value.phone);
       return { id: result.lastInsertRowid, customer_no: customerNo };
     })();
     res.status(201).json(saved);
@@ -130,9 +115,9 @@ export default function customers(db) {
     const value = result.value;
     db.prepare(`
       UPDATE customers
-      SET name=?,contact_name=?,phone=?,opening_balance=?
+      SET name=?,contact_name=?,phone=?
       WHERE id=?
-    `).run(value.name, value.contact_name, value.phone, value.opening_balance, id);
+    `).run(value.name, value.contact_name, value.phone, id);
     res.json({ ok: true });
   });
 

@@ -6,7 +6,6 @@ import fs from 'node:fs';
 import { createApp } from '../app.js';
 import { openDb } from '../db.js';
 import { formatVoucherNo, formatNextVoucherNo } from '../lib/voucherNo.js';
-import { calculateVoucherLine, calculateVoucherTotal } from '../lib/voucherCalc.js';
 import { deleteCustomer } from '../services/customers.js';
 
 function setup(t) {
@@ -50,16 +49,6 @@ test('voucher numbering uses year-month prefix and rolls per month', t => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('voucher calculations use 2-decimal half-up amounts', () => {
-  assert.equal(calculateVoucherLine('0.5', '120').amount, 60);
-  assert.equal(calculateVoucherLine('3', '99.99').amount, 299.97);
-  assert.equal(calculateVoucherLine('1', '').amount, 0);
-  assert.equal(calculateVoucherLine('1', null).rate, null);
-  assert.equal(calculateVoucherTotal([
-    { amount: 60 }, { amount: 299.97 }, { amount: 0 }
-  ]), 359.97);
-});
-
 test('voucher CRUD, snapshots, update, delete and rollback', async t => {
   const { base, db } = setup(t);
   const token = await login(base);
@@ -73,7 +62,7 @@ test('voucher CRUD, snapshots, update, delete and rollback', async t => {
     customer_id: customer.lastInsertRowid,
     remarks: 'Test issue',
     lines: [
-      { product_id: product.lastInsertRowid, item_name: 'AAM GUTKA', shade: 'WHITE', size: 'GALLON', qty: '5', rate: '120' },
+      { product_id: product.lastInsertRowid, item_name: 'AAM GUTKA', shade: 'WHITE', size: 'GALLON', qty: '5', rate: 'not-a-rate' },
       { product_id: product.lastInsertRowid, item_name: 'AAM GUTKA', shade: 'WHITE', size: 'BAG', qty: '2.5', rate: '' }
     ]
   };
@@ -90,8 +79,6 @@ test('voucher CRUD, snapshots, update, delete and rollback', async t => {
   const loaded = await response.json();
   assert.equal(loaded.customer_name, 'SNAPSHOT CUSTOMER');
   assert.equal(loaded.lines.length, 2);
-  assert.equal(loaded.total_amount, 600);
-  assert.equal(loaded.lines[1].rate, null);
 
   db.prepare('UPDATE customers SET name=? WHERE id=?').run('RENAMED CUSTOMER', customer.lastInsertRowid);
   response = await fetch(base + `/api/vouchers/${created.id}`, { headers });
@@ -103,7 +90,7 @@ test('voucher CRUD, snapshots, update, delete and rollback', async t => {
     body: JSON.stringify({
       ...payload,
       customer_id: customer.lastInsertRowid,
-      lines: [{ ...payload.lines[0], qty: '3', rate: '99.99' }]
+      lines: [{ ...payload.lines[0], qty: '3' }]
     })
   });
   assert.equal(response.status, 200);
@@ -111,7 +98,6 @@ test('voucher CRUD, snapshots, update, delete and rollback', async t => {
   const updated = await response.json();
   assert.equal(updated.lines.length, 1);
   assert.equal(updated.lines[0].qty, 3);
-  assert.equal(updated.total_amount, 299.97);
 
   const bad = await fetch(base + '/api/vouchers', {
     method: 'POST', headers,

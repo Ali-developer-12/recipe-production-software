@@ -9,8 +9,6 @@ import { ItemsAllPage, ItemsPage } from './components/Phase5.jsx';
 import CustomersPage from './components/Customers.jsx';
 import VoucherItemsPage from './components/VoucherItems.jsx';
 import VouchersPage from './components/Vouchers.jsx';
-import ReceiptsPage from './components/Receipts.jsx';
-import LedgerPage from './components/Ledger.jsx';
 import DecimalInput from './components/DecimalInput.jsx';
 import useArrowNav from './components/useArrowNav.js';
 
@@ -153,7 +151,6 @@ export default function App() {
   const [changePassword, setChangePassword] = useState(false);
   const [passwordDialogError, setPasswordDialogError] = useState('');
   const [productionRows, setProductionRows] = useState([]);
-  const [productionSelected, setProductionSelected] = useState(-1);
   const [productionForm, setProductionForm] = useState({
     id: null, prod_no: '', prod_date: '', product_id: null,
     product_name: '', particular_id: null, shade: '',
@@ -335,7 +332,6 @@ export default function App() {
       preview = (await api(`/production/next-no?date=${encodeURIComponent(todayDDMMYYYY())}`)).prod_no;
     } catch {}
     setProductionRows(rows);
-    setProductionSelected(-1);
     setProductionShadeOptions([]);
     setProductionForm({
       id: null,
@@ -455,29 +451,6 @@ export default function App() {
       setMessageType('warning');
       setMessage(error.message);
     }
-  }
-
-  async function openSavedProduction(index) {
-    const row = productionRows[index];
-    if (!row) return;
-    setProductionSelected(index);
-    const saved = await api(`/production/${row.id}`);
-    setProductionForm({
-      id: saved.id,
-      prod_no: saved.prod_no,
-      prod_date: saved.prod_date,
-      product_id: saved.product_id,
-      product_name: saved.product_name,
-      particular_id: saved.particular_id,
-      shade: saved.shade || '',
-      quantity: String(saved.quantity),
-      unit: saved.unit
-    });
-    setMaterialLines(saved.lines.map((line, lineIndex) => ({
-      sr: lineIndex + 1,
-      item_name: line.item_name,
-      qty: Number(line.qty).toFixed(3),
-    })));
   }
 
   function deleteProduction() {
@@ -797,14 +770,6 @@ export default function App() {
       }} />;
   }
 
-  if (screen === 'Customer Receipts') {
-    return <ReceiptsPage company={company} onClose={() => setScreen('Menu')} />;
-  }
-
-  if (screen === 'Customer Ledger') {
-    return <LedgerPage company={company} onClose={() => setScreen('Menu')} />;
-  }
-
   if (screen === 'Production') {
     const totalQty = materialLines.reduce((sum, row) => sum.plus(safeDecimal(row.qty)), new Decimal(0));
     const printRows = productionRows.filter(row => {
@@ -820,10 +785,6 @@ export default function App() {
         { label: 'Insert', onClick: loadProduction },
         { label: 'Save', onClick: saveProduction },
         { label: 'Delete', onClick: deleteProduction },
-        { label: 'First', onClick: () => openSavedProduction(0) },
-        { label: 'Prev', onClick: () => openSavedProduction(Math.max(0, productionSelected - 1)) },
-        { label: 'Next', onClick: () => openSavedProduction(Math.min(productionRows.length - 1, productionSelected + 1)) },
-        { label: 'Last', onClick: () => openSavedProduction(productionRows.length - 1) },
         { label: 'Print', onClick: openSinglePrintPreview },
         { label: 'Print Several…', onClick: openPrintSeveral }
       ]} />

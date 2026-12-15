@@ -57,15 +57,15 @@ if (plainParticular) {
 insertPlainProduct.run('NO FORMULA');
 
 const customers = [
-  ['ABDULLAH TRADERS ADYALA ROAD – RWP', 'RAWALPINDI', '0300-1111111', 'Adyala Road', 12500],
-  ['AL-ASIM PAINT STORE D-12 – ISLAMABAD', 'ISLAMABAD', '0300-2222222', 'D-12', -1200],
-  ['ALI PAINT STORE CHAKRI ROAD – RWP', 'RAWALPINDI', '0311-3333333', 'Chakri Road', 500],
-  ['BEST PAINT HOUSE – GUJAR KHAN', 'GUJAR KHAN', '0333-4444444', 'Main Bazaar', 250],
-  ['NATIONAL PAINT CENTER – TAXILA', 'TAXILA', '0344-5555555', 'GT Road', 0],
-  ['SUPER PAINT DEALERS – GHAURI TOWN', 'ISLAMABAD', '0355-6666666', 'Ghauri Town', 7500]
+  ['ABDULLAH TRADERS ADYALA ROAD – RWP', 'RAWALPINDI', '0300-1111111', 'Adyala Road'],
+  ['AL-ASIM PAINT STORE D-12 – ISLAMABAD', 'ISLAMABAD', '0300-2222222', 'D-12'],
+  ['ALI PAINT STORE CHAKRI ROAD – RWP', 'RAWALPINDI', '0311-3333333', 'Chakri Road'],
+  ['BEST PAINT HOUSE – GUJAR KHAN', 'GUJAR KHAN', '0333-4444444', 'Main Bazaar'],
+  ['NATIONAL PAINT CENTER – TAXILA', 'TAXILA', '0344-5555555', 'GT Road'],
+  ['SUPER PAINT DEALERS – GHAURI TOWN', 'ISLAMABAD', '0355-6666666', 'Ghauri Town']
 ];
 const insertCustomer = db.prepare(
-  'INSERT OR IGNORE INTO customers(name,city,phone,address,opening_balance) VALUES(?,?,?,?,?)'
+  'INSERT OR IGNORE INTO customers(name,city,phone,address,opening_balance) VALUES(?,?,?,?,0)'
 );
 db.transaction(() => customers.forEach(row => insertCustomer.run(...row)))();
 
@@ -106,24 +106,6 @@ db.transaction(() => {
     const voucherId = result.lastInsertRowid;
     insertVoucherLine.run(voucherId, aam.id, 'AAM GUTKA', index % 2 ? 'DARK GREY' : 'WHITE',
       index % 3 === 0 ? 'GALLON' : 'BKT', qty, rate, priced ? qty * rate : 0, 1);
-  }
-})();
-
-const insertReceipt = db.prepare(`
-  INSERT OR IGNORE INTO receipts(receipt_no,receipt_date,customer_id,customer_name,amount,mode,reference,remarks)
-  VALUES(?,?,?,?,?,?,?,?)
-`);
-db.transaction(() => {
-  for (let index = 0; index < 10; index += 1) {
-    const customerId = customerIds[index % customerIds.length];
-    const customerName = db.prepare('SELECT name FROM customers WHERE id=?').get(customerId).name;
-    const monthOffset = index < 4 ? 0 : index < 7 ? 1 : 2;
-    const date = isoDate(monthOffset, 5 + (index % 20));
-    const prefix = `R${date.slice(2, 4)}${date.slice(5, 7)}`;
-    const no = `${prefix}${String(index + 1).padStart(3, '0')}`;
-    const modes = ['CASH', 'BANK', 'CHEQUE'];
-    insertReceipt.run(no, date, customerId, customerName, 500 + index * 125,
-      modes[index % modes.length], index % 3 === 0 ? `REF-${index + 1}` : '', 'Seed receipt');
   }
 })();
 

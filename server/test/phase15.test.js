@@ -27,20 +27,26 @@ async function login(base) {
   return (await response.json()).token;
 }
 
-test('challan summary merges item and size across shades with exact sorted totals', () => {
+test('challan summary merges only matching item, shade and size with exact sorted totals', () => {
   const summary = buildChallanSummary([
+    { item_name: 'ECO EMULSION(V)', shade: 'MIX  SHADE(GUARD)', size: 'BLK BKT', qty: '10' },
+    { item_name: 'eco   emulsion(v)', shade: 'mix shade(guard)', size: 'blk  bkt', qty: '5.000' },
+    { item_name: 'ECO EMULSION(V)', shade: 'MIX SHADE(GUARD)', size: 'BAG', qty: '2.500' },
+    { item_name: 'ECO EMULSION(V)', shade: 'BLK BKT', size: 'BLK BKT', qty: '3' },
     { item_name: 'ACRYLIC', shade: 'WHITE', size: 'PER KG', qty: '0.1' },
-    { item_name: 'acrylic', shade: 'BLACK', size: 'per kg', qty: '0.2' },
-    { item_name: 'ACRYLIC', shade: '', size: 'BKT', qty: '2.500' },
-    { item_name: 'ECO EMULSION', shade: 'GUARD', size: 'BLK BKT', qty: '0.254' }
+    { item_name: 'acrylic', shade: 'black', size: 'per kg', qty: '0.2' },
+    { item_name: ' BASE ', shade: '', size: 'BKT', qty: '0.254' }
   ]);
   assert.deepEqual(summary, {
     rows: [
-      { item_name: 'ACRYLIC', size: 'BKT', qty: '2.5' },
-      { item_name: 'ACRYLIC', size: 'PER KG', qty: '0.3' },
-      { item_name: 'ECO EMULSION', size: 'BLK BKT', qty: '0.254' }
+      { item_name: 'acrylic', shade: 'black', size: 'per kg', qty: '0.2' },
+      { item_name: 'ACRYLIC', shade: 'WHITE', size: 'PER KG', qty: '0.1' },
+      { item_name: 'BASE', shade: '', size: 'BKT', qty: '0.254' },
+      { item_name: 'ECO EMULSION(V)', shade: 'BLK BKT', size: 'BLK BKT', qty: '3' },
+      { item_name: 'ECO EMULSION(V)', shade: 'MIX SHADE(GUARD)', size: 'BAG', qty: '2.5' },
+      { item_name: 'ECO EMULSION(V)', shade: 'MIX SHADE(GUARD)', size: 'BLK BKT', qty: '15' }
     ],
-    total: '3.054'
+    total: '21.054'
   });
   assert.deepEqual(buildChallanSummary([]), { rows: [], total: '0' });
 });
@@ -53,7 +59,7 @@ test('voucher saves upsert sizes and invalid vouchers create no rows or sizes', 
   const payload = {
     voucher_date: '2026-12-06',
     customer_id: customer.lastInsertRowid,
-    lines: [{ item_name: 'ACRYLIC', shade: 'WHITE', size: 'PER KG', qty: '0.1' }]
+    lines: [{ item_name: 'ACRYLIC', shade: 'WHITE', size: 'PER KG', qty: '0.1', rate: 'not-a-rate' }]
   };
 
   let response = await fetch(base + '/api/vouchers', {
